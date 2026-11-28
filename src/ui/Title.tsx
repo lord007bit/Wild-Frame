@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { store, useStore } from '../game/state';
+import { useStore } from '../game/state';
 import { Btn } from './common';
 import Controls from './Controls';
 

@@ -222,7 +222,7 @@ export function evaluate(c: EvalCtx) {
   }
 
   const breakdown: Record<string, number> = {};
-  let score = 0, value = 0, label = 'Landscape';
+  let score: number, value: number, label = 'Landscape';
   if (best >= 0) {
     const r = results[best] as any, p = r._parts;
     score = r.score; value = r.value; label = r.name;

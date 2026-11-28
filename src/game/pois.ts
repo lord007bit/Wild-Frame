@@ -23,6 +23,9 @@ const SPECS: { id: string; name: string; type: POIType; x: number; z: number; de
   { id: 'cairn', name: 'Frost Cairn', type: 'hidden', x: 430, z: -770, desc: 'A lonely cairn marking the roof of the reserve.', high: 80 },
 ];
 
+/** Total number of discoverable locations (used by long-term collection/achievement tracking). */
+export const POI_COUNT = SPECS.length;
+
 function findSpot(t: Terrain, x: number, z: number, high = 0) {
   let best = { x, z, s: -1e9 };
   const R = high || 70;
@@ -156,7 +159,6 @@ export function buildPOIs(t: Terrain, scene: THREE.Scene) {
       }
     }
     scene.add(g);
-    poi as any;
     (poi as any).group = g;
   }
   return { pois, glow, fires };

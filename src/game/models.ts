@@ -314,7 +314,19 @@ export function getModel(sp: SpeciesDef, male: boolean, morph: 'white' | 'black'
   return m;
 }
 
-const MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0 });
+// Stage 5 — material fidelity: a MeshPhysicalMaterial with a soft `sheen`
+// gives furred/feathered coats a subtle highlight glow (cloth/coat sheen),
+// lending the procedural animals a material identity beyond a flat standard
+// material. Shared module-level singleton, intentionally not disposed (see
+// Engine.disposeScene) so a fresh Engine reuses it.
+const MAT = new THREE.MeshPhysicalMaterial({
+  vertexColors: true,
+  roughness: 0.86,
+  metalness: 0,
+  sheen: 0.6,
+  sheenRoughness: 0.5,
+  sheenColor: new THREE.Color(0xfff2dd),
+});
 
 export interface Rig {
   root: THREE.Group; body: THREE.Group; torso: THREE.Mesh; head: THREE.Group; legs: THREE.Group[]; tail: THREE.Group | null; wings: THREE.Group[]; geo: ModelGeo;
@@ -342,10 +354,22 @@ export function createRig(sp: SpeciesDef, male: boolean, morph: 'white' | 'black
   let tail: THREE.Group | null = null;
   if (geo.tail) { tail = pv(geo.tail.p); mk(geo.tail.g, tail); body.add(tail); }
   const wings = geo.wings.map((w) => { const gr = pv(w.p); const inner = new THREE.Group(); inner.scale.x = w.side; mk(w.g, inner); gr.add(inner); body.add(gr); return gr; });
-  // wings built around p; geometry is pivot-relative already (offset subtracted only for colour). Fix geometry to pivot-relative:
+  // Each part's geometry is authored in its own pivot-local frame; the pivot
+  // group above translates it into world space (the colour function samples
+  // using local + pivot offset).
   return { root, body, torso, head, legs, tail, wings, geo, meshes };
 }
-export const MODEL_MAT = MAT;
-export function disposeModels() { cache.forEach((m) => { m.torso.dispose(); }); cache.clear(); }
-export type { ModelGeo as _ModelGeo };
-export const _unused = [lerp];
+
+/** Dispose every geometry held by the model cache and drop the cache. */
+export function disposeModels() {
+  const seen = new Set<THREE.BufferGeometry>();
+  const add = (g?: THREE.BufferGeometry | null) => { if (g && !seen.has(g)) { seen.add(g); try { g.dispose(); } catch { /* */ } } };
+  cache.forEach((m) => {
+    add(m.torso);
+    add(m.head?.g);
+    m.legs.forEach((l) => add(l.g));
+    add(m.tail?.g);
+    m.wings.forEach((w) => add(w.g));
+  });
+  cache.clear();
+}

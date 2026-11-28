@@ -10,7 +10,7 @@ const POI_COL: Record<string, string> = { station: '#f5c76a', camp: '#ff9a4a', l
 function Compass({ heading, pois }: { heading: number; pois: { id: string; name: string; type: string; bearing: number; dist: number }[] }) {
   const items: ReactElement[] = [];
   for (let d = 0; d < 360; d += 15) {
-    let rel = ((d - heading + 540) % 360) - 180;
+    const rel = ((d - heading + 540) % 360) - 180;
     if (Math.abs(rel) > 70) continue;
     const label = d % 90 === 0 ? ['N', 'E', 'S', 'W'][d / 90] : d % 30 === 0 ? String(d) : '';
     items.push(
@@ -169,9 +169,18 @@ export function Hud() {
             <div className="flex items-center gap-2 text-[11px] bg-black/40 rounded-full px-3 py-1 border border-white/10">
               <span>👁</span><div className="w-20"><Bar v={1 - h.stealth} color={h.stealth > 0.5 ? 'bg-emerald-400' : h.stealth > 0.25 ? 'bg-amber-400' : 'bg-red-500'} /></div>
               <span className="text-white/60">stealth</span>
+              <span className={`font-bold ${h.alerts > 0 ? 'text-red-400' : h.stealthLabel === 'HIDDEN' ? 'text-emerald-300' : 'text-amber-300'}`}>{h.stealthLabel}</span>
+              {h.alerts > 0 && <span className="text-red-300">·{h.alerts} aware</span>}
               <span className="text-white/50 ml-1" style={{ display: 'inline-block', transform: `rotate(${h.windDir - h.heading}deg)` }}>↑</span><span className="text-white/60">wind</span>
             </div>
             <div className="text-[11px] text-amber-200 bg-black/40 rounded-full px-3 py-1 border border-white/10">{money(st.save.credits)} cr · Lv {lvl}</div>
+            {h.fps > 0 && (
+              <div className="flex items-center gap-2 text-[11px] bg-black/40 rounded-full px-3 py-1 border border-white/10">
+                <span className={`font-bold ${h.perfTier === 'HI' ? 'text-emerald-300' : h.perfTier === 'MED' ? 'text-amber-300' : 'text-red-400'}`}>{Math.round(h.fps)} fps</span>
+                <span className="text-white/50">·</span>
+                <span className="text-white/60">{Math.round(h.perfScale * 100)}% res</span>
+              </div>
+            )}
           </div>
           <div className="absolute left-5 bottom-5 w-52 space-y-1.5">
             {h.health < 99 && <div><div className="text-[10px] text-white/60">HEALTH</div><Bar v={h.health / 100} color="bg-red-500" /></div>}

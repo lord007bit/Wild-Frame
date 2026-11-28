@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { store, useStore, MISSIONS, photoMatches, levelInfo, MissionDef } from '../game/state';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useStore, MISSIONS, photoMatches, levelInfo, MissionDef } from '../game/state';
 import { SPECIES, SP, BEHAVIORS, RARITY_LABEL } from '../game/species';
 import { BODIES, LENSES, UPGRADES, PhotoRecord } from '../game/photo';
 import { BIOME_NAMES } from '../game/terrain';
 import { engine } from '../game/engine';
 import { fmtShutter } from '../game/util';
+import { curateAll, primaryName } from '../game/curate';
 import { Bar, Btn, Panel, Stars, gradeBg, gradeColor, money, clockStr } from './common';
 import Controls from './Controls';
 
@@ -188,7 +189,10 @@ function GalleryTab({ openId }: { openId: string | null }) {
   const [filter, setFilter] = useState<'all' | 'fav' | 'unsold' | 'species'>('all');
   const [sort, setSort] = useState<'recent' | 'score' | 'value'>('recent');
   const [sel, setSel] = useState<string | null>(openId);
-  useEffect(() => { if (openId) setSel(openId); }, [openId]);
+  const [slide, setSlide] = useState<{ ids: string[]; start: number } | null>(null);
+  // Sync an externally-requested photo (openId) into local state during render.
+  // React re-renders immediately without committing, avoiding a cascading effect.
+  if (openId && sel !== openId) setSel(openId);
   const list = useMemo(() => {
     let l = st.photos.slice();
     if (filter === 'fav') l = l.filter((p) => p.fav);
@@ -200,6 +204,7 @@ function GalleryTab({ openId }: { openId: string | null }) {
   }, [st.photos, filter, sort, st.version]);
   const photo = sel ? st.photos.find((p) => p.id === sel) : undefined;
   const unsoldValue = st.photos.filter((p) => !p.sold).reduce((n, p) => n + p.value, 0);
+  const curated = useMemo(() => curateAll(st.photos), [st.photos, st.version]);
   return (
     <div className="max-w-7xl mx-auto p-6">
       <div className="flex flex-wrap items-end justify-between gap-3 mb-4">
@@ -211,6 +216,26 @@ function GalleryTab({ openId }: { openId: string | null }) {
           </select>
         </div>
       </div>
+      {st.photos.length > 0 && (
+        <div className="mb-6">
+          <div className="flex items-center justify-between mb-2">
+            <div className="text-xs tracking-widest uppercase text-amber-300">Auto-Curated Highlights</div>
+            <Btn kind="primary" onClick={() => { const ids = curated.find((c) => c.ids.length)?.ids ?? []; if (ids.length) setSlide({ ids, start: 0 }); }} className="!py-1 !px-3 text-xs">▶ Slideshow</Btn>
+          </div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {curated.map((c) => (
+              <Panel key={c.kind} className="p-3">
+                <div className="flex items-center justify-between">
+                  <div className="font-semibold text-sm">{c.label}</div>
+                  <span className="text-[11px] text-white/40">{c.ids.length}</span>
+                </div>
+                <div className="text-[11px] text-white/55 mt-1 leading-snug">{c.desc}</div>
+                <button disabled={!c.ids.length} onClick={() => setSlide({ ids: c.ids, start: 0 })} className="mt-2 w-full text-[11px] rounded-lg border border-white/15 bg-white/5 hover:bg-white/15 disabled:opacity-40 disabled:cursor-not-allowed py-1">▶ Show {c.ids.length ? c.ids.length + ' frame' + (c.ids.length > 1 ? 's' : '') : 'none'}</button>
+              </Panel>
+            ))}
+          </div>
+        </div>
+      )}
       {st.photos.length === 0 && <div className="text-center text-white/45 py-24">No photographs yet. Raise your camera (hold right mouse or press F) and click to shoot.</div>}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
         {list.map((p) => (
@@ -223,12 +248,13 @@ function GalleryTab({ openId }: { openId: string | null }) {
           </button>
         ))}
       </div>
-      {photo && <PhotoModal p={photo} onClose={() => setSel(null)} />}
+      {photo && <PhotoModal p={photo} onClose={() => setSel(null)} onSlideshow={() => setSlide({ ids: list.map((p) => p.id), start: list.findIndex((p) => p.id === photo.id) })} />}
+      {slide && <Slideshow ids={slide.ids} start={slide.start} onClose={() => setSlide(null)} onOpen={(id) => { setSel(id); setSlide(null); }} />}
     </div>
   );
 }
 
-function PhotoModal({ p, onClose }: { p: PhotoRecord; onClose: () => void }) {
+function PhotoModal({ p, onClose, onSlideshow }: { p: PhotoRecord; onClose: () => void; onSlideshow?: () => void }) {
   const st = useStore();
   const [confirm, setConfirm] = useState(false);
   const subj = p.primary >= 0 ? p.subjects[p.primary] : null;
@@ -261,11 +287,67 @@ function PhotoModal({ p, onClose }: { p: PhotoRecord; onClose: () => void }) {
             <Btn kind="primary" disabled={p.sold || p.value <= 0} onClick={() => st.sell(p.id)}>{p.sold ? 'Sold' : `Sell for ${money(p.value)} cr`}</Btn>
             <Btn onClick={() => st.toggleFav(p.id)}>{p.fav ? '★ Unfavourite' : '☆ Favourite'}</Btn>
             <a href={p.img} download={`wildframe-${p.id}.jpg`} className="px-4 py-2 rounded-lg border text-sm bg-white/10 hover:bg-white/20 border-white/15">Download</a>
+            {onSlideshow && <Btn onClick={onSlideshow}>▶ Slideshow</Btn>}
             {!confirm ? <Btn kind="ghost" onClick={() => setConfirm(true)}>Delete</Btn> : <Btn kind="danger" onClick={() => { st.removePhoto(p.id); onClose(); }}>Confirm delete</Btn>}
             <Btn kind="ghost" onClick={onClose}>Close</Btn>
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Full-screen auto-advancing slideshow over a curated photo set. */
+function Slideshow({ ids, start, onClose, onOpen }: { ids: string[]; start: number; onClose: () => void; onOpen: (id: string) => void }) {
+  const st = useStore();
+  const [i, setI] = useState(Math.max(0, Math.min(start, ids.length - 1)));
+  const [play, setPlay] = useState(true);
+  const p = st.photos.find((x) => x.id === ids[i]);
+  useEffect(() => {
+    if (!play || ids.length <= 1) return;
+    const t = setTimeout(() => setI((x) => (x + 1) % ids.length), 4000);
+    return () => clearTimeout(t);
+  }, [i, play, ids.length]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight') setI((x) => (x + 1) % ids.length);
+      else if (e.key === 'ArrowLeft') setI((x) => (x - 1 + ids.length) % ids.length);
+      else if (e.key === ' ') { e.preventDefault(); setPlay((v) => !v); }
+      else if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [ids.length, onClose]);
+  if (!p) return null;
+  const subj = p.primary >= 0 ? p.subjects[p.primary] : null;
+  return (
+    <div className="fixed inset-0 z-50 bg-black/95 flex flex-col text-white" onClick={onClose}>
+      <div className="flex items-center justify-between px-6 py-3 border-b border-white/10" onClick={(e) => e.stopPropagation()}>
+        <div><div className="text-sm font-semibold">Slideshow · {ids.length} frame{ids.length > 1 ? 's' : ''}</div><div className="text-[11px] text-white/55">{primaryName(p)}</div></div>
+        <div className="flex items-center gap-2">
+          <Btn kind={play ? 'primary' : 'default'} onClick={() => setPlay((v) => !v)} className="!py-1 !px-3 text-xs">{play ? '⏸ Pause' : '▶ Play'}</Btn>
+          <Btn onClick={onClose} className="!py-1 !px-3 text-xs">Close</Btn>
+        </div>
+      </div>
+      <div className="flex-1 flex items-center justify-center p-6 relative" onClick={(e) => e.stopPropagation()}>
+        {ids.length > 1 && <button onClick={() => setI((x) => (x - 1 + ids.length) % ids.length)} className="absolute left-3 text-3xl text-white/40 hover:text-white p-2">‹</button>}
+        <div className="max-h-full max-w-4xl w-full cursor-pointer" onClick={() => onOpen(p.id)}>
+          <img src={p.img} className="w-full max-h-[72vh] object-contain rounded-lg" />
+        </div>
+        {ids.length > 1 && <button onClick={() => setI((x) => (x + 1) % ids.length)} className="absolute right-3 text-3xl text-white/40 hover:text-white p-2">›</button>}
+      </div>
+      {ids.length > 1 && (
+        <div className="flex items-center gap-2 px-6 py-3 border-t border-white/10" onClick={(e) => e.stopPropagation()}>
+          <div className="flex-1 flex gap-1">
+            {ids.map((id, idx) => {
+              const q = st.photos.find((x) => x.id === id);
+              return <button key={id} onClick={() => setI(idx)} className={`h-12 flex-1 rounded overflow-hidden border ${idx === i ? 'border-amber-300' : 'border-white/10 opacity-60'}`}><img src={q?.img} className="w-full h-full object-cover" /></button>;
+            })}
+          </div>
+          <span className="text-xs tabular-nums text-white/60 whitespace-nowrap">{i + 1} / {ids.length}</span>
+        </div>
+      )}
+      {subj && <div className="px-6 py-2 text-[11px] text-white/50 bg-black/40">{subj.behaviorLabel} · {Math.round(subj.dist)}m · Score {p.score} · {gradeColor(p.grade)} {p.grade}</div>}
     </div>
   );
 }
@@ -356,10 +438,7 @@ function MapTab() {
     <div className="max-w-7xl mx-auto p-6 grid lg:grid-cols-[720px_1fr] gap-6">
       <div>
         <canvas ref={ref} width={700} height={700} className="rounded-xl border border-white/15 w-full max-w-[700px] bg-black" />
-        <div className="flex flex-wrap gap-4 text-[11px] text-white/60 mt-2">
-          {Object.entries({ station: 'Ranger station', camp: 'Camp (fast travel)', lookout: 'Lookout', hidden: 'Hidden location', landmark: 'Landmark' }).map(([k, v]) => <span key={k}><span className="inline-block w-2 h-2 rotate-45 mr-1" style={{ background: POI_COL[k] }} />{v}</span>)}
-          <span><span className="inline-block w-2 h-2 rounded-full bg-white mr-1" />Last sighting</span>
-        </div>
+        <Legend />
       </div>
       <div className="space-y-4">
         <Panel className="p-4">
@@ -382,6 +461,98 @@ function MapTab() {
   );
 }
 
+/** Legend documenting every symbol drawn on the reserve map. */
+function Legend() {
+  const items: { swatch: ReactNode; label: string; sub?: string }[] = [
+    { swatch: <span className="inline-block w-2.5 h-2.5 rotate-45" style={{ background: POI_COL.station }} />, label: 'Ranger station' },
+    { swatch: <span className="inline-block w-2.5 h-2.5 rotate-45" style={{ background: POI_COL.camp }} />, label: 'Camp', sub: 'fast travel' },
+    { swatch: <span className="inline-block w-2.5 h-2.5 rotate-45" style={{ background: POI_COL.lookout }} />, label: 'Lookout' },
+    { swatch: <span className="inline-block w-2.5 h-2.5 rotate-45" style={{ background: POI_COL.hidden }} />, label: 'Hidden location' },
+    { swatch: <span className="inline-block w-2.5 h-2.5 rotate-45" style={{ background: POI_COL.landmark }} />, label: 'Landmark' },
+    { swatch: <span className="inline-block w-2.5 h-2.5 rounded-full bg-white" />, label: 'Last sighting' },
+    { swatch: <span className="inline-block w-2.5 h-2.5 rounded-full bg-ffe27a" />, label: 'Animal', sub: 'tracker' },
+    { swatch: <span className="inline-block w-2.5 h-2.5 rounded-full bg-ff6a5a" />, label: 'Predator', sub: 'tracker' },
+    { swatch: <span className="inline-block text-[11px] leading-none text-white">▲</span>, label: 'You', sub: 'facing north' },
+    { swatch: <span className="inline-block text-[11px] leading-none text-amber-300 font-bold">N</span>, label: 'Compass' },
+  ];
+  return (
+    <div className="mt-3">
+      <div className="text-[11px] tracking-widest uppercase text-amber-300 mb-2">Map legend</div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1.5 text-[11px] text-white/70">
+        {items.map((it) => (
+          <div key={it.label} className="flex items-center gap-2">
+            <span className="shrink-0">{it.swatch}</span>
+            <span className="capitalize">{it.label}{it.sub ? <span className="text-white/40"> · {it.sub}</span> : null}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ achievements (Stage 7)
+const ACH_TIER_STYLE: Record<string, string> = {
+  bronze: 'border-amber-700/60',
+  silver: 'border-slate-300/60',
+  gold: 'border-amber-400/60',
+  legendary: 'border-yellow-300/70',
+};
+function AchievementsPanel() {
+  const st = useStore();
+  // Refresh the cached roster whenever the tab is opened so progress is current.
+  useEffect(() => { st.refreshAchievements(); }, [st]);
+  const list = st.achievementCache.length ? st.achievementCache : st.refreshAchievements();
+  const unlocked = list.filter((a) => a.unlocked).length;
+  return (
+    <Panel className="p-5">
+      <div className="flex justify-between items-baseline mb-3">
+        <h3 className="text-lg font-semibold">Achievements</h3>
+        <span className="text-sm text-white/60">{unlocked} / {list.length} unlocked</span>
+      </div>
+      <div className="grid sm:grid-cols-2 gap-2">
+        {list.map((a) => (
+          <div key={a.id} className={`flex items-start gap-3 rounded-lg border bg-black/30 p-3 ${ACH_TIER_STYLE[a.tier] ?? ''} ${a.unlocked ? '' : 'opacity-40'}`}>
+            <div className="text-xl leading-none">{a.unlocked ? a.icon : '🔒'}</div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-sm">{a.name}</span>
+                <span className="text-[10px] uppercase tracking-wider text-white/40">{a.tier}</span>
+              </div>
+              <div className="text-xs text-white/60">{a.desc}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </Panel>
+  );
+}
+
+// ------------------------------------------------------------ collection (Stage 7)
+function CollectionPanel() {
+  const st = useStore();
+  useEffect(() => { st.collectionCache = null; }, [st]);
+  const c = st.collection();
+  return (
+    <Panel className="p-5">
+      <div className="flex justify-between items-baseline mb-3">
+        <h3 className="text-lg font-semibold">Collection Completion</h3>
+        <span className="text-sm text-white/60">{Math.round(c.overall * 100)}% overall</span>
+      </div>
+      <div className="space-y-3">
+        {c.categories.map((cat) => (
+          <div key={cat.key}>
+            <div className="flex justify-between text-xs text-white/60 mb-1">
+              <span>{cat.icon} {cat.label}</span>
+              <span className="tabular-nums">{cat.discovered} / {cat.total}</span>
+            </div>
+            <Bar v={cat.pct} color="bg-emerald-400" h={8} />
+          </div>
+        ))}
+      </div>
+    </Panel>
+  );
+}
+
 // ------------------------------------------------------------ stats
 function StatsTab() {
   const st = useStore();
@@ -401,6 +572,8 @@ function StatsTab() {
         {box('Best score', String(s.best))}{box('Species photographed', `${completed}/${SPECIES.length}`)}{box('Distance walked', `${(s.distance / 1000).toFixed(2)} km`)}{box('Time in the wild', `${Math.floor(mins / 60)}h ${mins % 60}m`)}
         {box('Hunts witnessed', String(s.kills))}{box('Animals startled', String(s.scares))}{box('Injuries', String(s.injuries))}{box('Missions complete', `${Object.values(st.save.missions).filter((m) => m.done).length}/${MISSIONS.length}`)}
       </div>
+      <AchievementsPanel />
+      <CollectionPanel />
       <Panel className="p-4 flex items-center justify-between"><div><div className="font-semibold">Reset career</div><div className="text-xs text-white/50">Erase progress, photographs and start a new expedition.</div></div>
         <Btn kind="danger" onClick={() => { if (confirm('Erase all progress and photographs?')) { import('../game/state').then((m) => { m.clearDb(); st.photos = []; st.reset(); location.reload(); }); } }}>Reset</Btn></Panel>
     </div>

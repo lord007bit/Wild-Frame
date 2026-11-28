@@ -254,7 +254,7 @@ export class Vegetation {
 
     const coniferFrac = (x: number, z: number, h: number) => clamp(0.3 + 0.55 * smoothstep(30, 90, h) + noise2(x * 0.004 + 10, z * 0.004) * 0.8 - (x < -300 ? 0 : 0.1));
     const coniferAcc = (x: number, z: number, i: number, j: number, h: number, t: Terrain, emit: Emit) => {
-      if (t.depth(x, z) > -0.0 && h < WL + 0.3) return;
+      if (t.depth(x, z) > 0 && h < WL + 0.3) return;
       const f = t.forest(x, z);
       const alpine = (1 - smoothstep(95, 130, h)) * smoothstep(40, 70, h) * 0.45;
       const dens = Math.max(f * 0.95, alpine);
