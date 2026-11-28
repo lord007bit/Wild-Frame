@@ -16,7 +16,6 @@ export interface WorldCtx {
 
 class Group { members: Animal[] = []; leader!: Animal; }
 
-const STRIDE = 0.35;
 const approach = (a: number, b: number, d: number) => (a < b ? Math.min(b, a + d) : Math.max(b, a - d));
 const CALM = new Set(['idle', 'graze', 'walk', 'rest', 'sleep', 'drink', 'play', 'call', 'wade', 'preen', 'swim', 'dabble', 'forage', 'perch', 'bathe', 'fish']);
 let ID = 1;
@@ -281,7 +280,6 @@ export class Animal {
 
   sideChecks(w: WorldCtx, act: number) {
     // opportunistic behaviours while calm
-    const sp = this.sp;
     if (this.state === 'drink' || this.state === 'walk' || this.state === 'bathe') return;
     if (this.isPred && this.huntCool < 0 && this.hunger > 0.55 && act > 0.4 && this.state !== 'feed') this.tryStartHunt(w);
   }
@@ -455,7 +453,7 @@ export class Animal {
     else if (r < 0.85) { this.takeoff(rr(3, 8)); this.setState('fly', rr(4, 8)); this.pickWanderFly(w); }
     else this.setState('perch', rr(5, 12));
   }
-  pickWanderFly(w: WorldCtx) {
+  pickWanderFly(_w: WorldCtx) {
     const a = Math.random() * 6.28, d = rr(15, 45);
     const g = this.group;
     const cx = g && g.leader !== this && !g.leader.dead ? g.leader.pos.x : this.pos.x, cz = g && g.leader !== this && !g.leader.dead ? g.leader.pos.z : this.pos.z;
@@ -533,7 +531,7 @@ export class Animal {
       else this.setState('idle', rr(2, 5));
     }
     if (st === 'drink' && this.stateT > this.stateDur) this.setState('idle', 2);
-    if (st === 'bathe' && sp.id !== 'hippo' && this.stateT > this.stateDur) this.setState('walk', 20), this.pickWander(w, 10, 40);
+    if (st === 'bathe' && sp.id !== 'hippo' && this.stateT > this.stateDur) { this.setState('walk', 20); this.pickWander(w, 10, 40); }
     if (st === 'bathe' && sp.id === 'elephant') { want = 0; }
     if (st === 'fish') {
       this.swipeT -= dt;
@@ -642,7 +640,7 @@ export class Animal {
         speedT = Math.min(speedT, 10);
         this.altT = 0;
         const d = Math.hypot(this.tgt.x - this.pos.x, this.tgt.z - this.pos.z);
-        if (!this.hasTgt) this.pickFlyTarget(w), (this.landing = true);
+        if (!this.hasTgt) { this.pickFlyTarget(w); this.landing = true; }
         if (this.alt < 0.4 && d < 6 || this.alt < 0.15) { this.air = false; this.alt = 0; this.speed = 2; const ns = sp.id === 'duck' ? 'swim' : sp.id === 'heron' ? 'wade' : st === 'perch' ? 'perch' : 'forage'; this.setState(ns, rr(4, 10)); this.hasTgt = false; this.landing = false; return; }
       } else if (st === 'fly' && this.hasTgt && Math.hypot(this.tgt.x - this.pos.x, this.tgt.z - this.pos.z) < 12) { this.landing = true; }
       if (st === 'flee' && this.alt < 8 && !this.landing) this.altT = 30;
@@ -784,10 +782,10 @@ export class Animal {
     }
     // head
     const head = rig.head;
-    let hx = 0.0, hy = 0;
+    let hy = 0;
     this.headDown = damp(this.headDown, 0, 5, dt);
     const grazing = st === 'graze' && this.alert < 0.3;
-    let hd = 0;
+    let hd: number;
     if (grazing) hd = this.grazeRot * (0.7 + 0.3 * Math.max(0, Math.sin(this.stateT * 0.5 + this.id)));
     else if (st === 'drink') hd = this.grazeRot;
     else if (st === 'feed') hd = this.grazeRot * (0.55 + 0.4 * Math.max(0, Math.sin(this.stateT * 1.7)));
@@ -804,7 +802,6 @@ export class Animal {
     else if (st === 'chase' || st === 'flee') hd = -0.1;
     else hd = Math.sin(this.phase * 0.5) * 0.05 * wlk - 0.0;
     if (!isQuad) {
-      hd = 0;
       if (st === 'strike') hd = this.swipe > 0.3 ? 1.3 : -0.2 + Math.sin(w.atm.elapsed * 2 + this.id) * 0.05;
       else if (st === 'dabble') hd = 1.2;
       else if (st === 'forage') hd = 0.8 * Math.max(0, Math.sin(w.atm.elapsed * 6 + this.id));
@@ -815,7 +812,7 @@ export class Animal {
       if (sp.id === 'heron' && !flying && !(st === 'strike')) hd -= 0.35;
       if (flying && sp.id === 'heron') hd = 0.9; // neck retracted
     }
-    hx = hd;
+    const hx = hd;
     if (this.swipe > 0) this.swipe = Math.max(0, this.swipe - dt * 2.2);
     // look at player/threat
     const la = (st === 'alert' || st === 'warn' || st === 'charge') ? 1 : (st === 'graze' && this.alert > 0.15 ? 0.8 : 0);

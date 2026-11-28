@@ -1,22 +1,18 @@
 import { useSyncExternalStore } from 'react';
-import { CamSettings, defaultSettings, PhotoRecord, SubjectResult, BODIES, LENSES, UPGRADES } from './photo';
+import { PhotoRecord, SubjectResult, BODIES, LENSES, UPGRADES } from './photo';
 import { SPECIES, SP, BEHAVIORS } from './species';
-import { POIType } from './pois';
-
-export interface GuideEntry {
-  seen: number; photographed: number; bestId?: string; bestScore: number; documented: string[]; observed: string[]; biomes: string[]; morphs: string[];
-  first?: number; last?: { x: number; z: number; t: number };
-}
-export interface Stats { photos: number; sold: number; earned: number; distance: number; seconds: number; best: number; kills: number; shots: number; scares: number; injuries: number }
-export interface Options { quality: number; volume: number; sens: number; invertY: boolean; fov: number }
-export interface Save {
-  v: number; credits: number; xp: number; owned: { bodies: string[]; lenses: string[]; upgrades: string[] }; cam: CamSettings;
-  guide: Record<string, GuideEntry>; pois: Record<string, boolean>; missions: Record<string, { done: boolean; photo?: string }>; stats: Stats; opts: Options;
-  hour: number; day: number; seenIntro: boolean;
-}
+import { POIType, POI_COUNT } from './pois';
+import { evaluateAchievements, type AchievementResult } from './achievements';
+import { collectionProgress, type CollectionProgress } from './collection';
+import { checkSaveHealth, type SaveHealth } from './savehealth';
+import {
+  Save, GuideEntry, Stats,
+  freshSave, SAVE_KEY, migrateSave, serializeSave, parseSave, downloadSave,
+} from './save';
+export type { GuideEntry, Stats, Options, Save } from './save';
 
 export type PhotoReq = {
-  species?: string[]; behaviors?: string[]; minScore: number; biome?: string[]; tod?: 'golden' | 'night' | 'dawn'; weather?: string[]; minDist?: number; rare?: boolean; morph?: boolean;
+  species?: string[]; behaviors?: string[]; minScore?: number; biome?: string[]; tod?: 'golden' | 'night' | 'dawn'; weather?: string[]; minDist?: number; rare?: boolean; morph?: boolean;
   danger?: number; carnivore?: boolean; mammal?: boolean; any?: boolean;
 };
 export interface MissionDef {
@@ -60,9 +56,10 @@ export const MISSIONS: MissionDef[] = [
 ];
 
 export function photoMatches(req: PhotoReq, p: PhotoRecord): number {
+  const minScore = req.minScore ?? 0;
   for (let i = 0; i < p.subjects.length; i++) {
     const s = p.subjects[i];
-    if (!s.ident || s.score < req.minScore) continue;
+    if (!s.ident || s.score < minScore) continue;
     const sp = SP[s.speciesId];
     if (req.species && !req.species.includes(s.speciesId)) continue;
     if (req.behaviors && !req.behaviors.includes(s.behavior)) continue;
@@ -87,13 +84,6 @@ export function levelInfo(xp: number) {
   return { level, cur: rem, next: level >= 15 ? 1 : 120 + level * 110 };
 }
 
-const KEY = 'wildframe-save-v2';
-const freshSave = (): Save => ({
-  v: 2, credits: 250, xp: 0, owned: { bodies: ['dslr1'], lenses: ['kit'], upgrades: [] }, cam: defaultSettings(), guide: {}, pois: { station: true }, missions: {},
-  stats: { photos: 0, sold: 0, earned: 0, distance: 0, seconds: 0, best: 0, kills: 0, shots: 0, scares: 0, injuries: 0 },
-  opts: { quality: 1, volume: 0.8, sens: 1, invertY: false, fov: 74 }, hour: 7.2, day: 1, seenIntro: false,
-});
-
 type Toast = { id: number; kind: 'info' | 'good' | 'rare' | 'warn'; title: string; text?: string };
 
 class Store {
@@ -106,15 +96,29 @@ class Store {
   hasSave = false;
   lastWrite = 0;
   levelCb?: (l: number) => void;
+  // Stage 7 — long-term engagement: cached achievement + collection state.
+  unlockedAchievements = new Set<string>();
+  achievementCache: AchievementResult[] = [];
+  collectionCache: CollectionProgress | null = null;
 
   constructor() {
     try {
-      const raw = localStorage.getItem(KEY);
+      const raw = localStorage.getItem(SAVE_KEY);
       if (raw) {
-        const s = JSON.parse(raw) as Save;
-        if (s && s.v === 2) { this.save = { ...freshSave(), ...s, opts: { ...freshSave().opts, ...s.opts } }; this.hasSave = true; }
+        const res = migrateSave(raw ? JSON.parse(raw) : null);
+        if (res.ok) {
+          // Stage 7 — validate structural integrity before trusting the save.
+          const health = checkSaveHealth(res.save);
+          if (health.ok) {
+            this.save = res.save;
+            this.hasSave = true;
+          } else {
+            const err = health.issues.find((i) => i.level === 'error');
+            this.toast('warn', 'Save was corrupted', err ? err.message : 'Restarting with a fresh expedition.', 6000);
+          }
+        }
       }
-    } catch { /* ignore */ }
+    } catch { /* ignore corrupt storage */ }
   }
   subscribe = (l: () => void) => { this.listeners.add(l); return () => { this.listeners.delete(l); }; };
   getVersion = () => this.version;
@@ -123,9 +127,28 @@ class Store {
     const n = Date.now();
     if (!force && n - this.lastWrite < 3000) return;
     this.lastWrite = n;
-    try { localStorage.setItem(KEY, JSON.stringify(this.save)); } catch { /* ignore */ }
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.save)); } catch { /* ignore */ }
   }
   reset() { this.save = freshSave(); this.hasSave = false; this.persist(true); this.notify(); }
+  /** Serialize the current progress to a portable JSON document (photos live in IndexedDB, not here). */
+  exportProgress(): string { return serializeSave(this.save); }
+  /** Download the current progress as a JSON file. */
+  downloadProgress(): void { downloadSave(`wildframe-save-${new Date().toISOString().slice(0, 10)}.json`, this.exportProgress()); }
+  /**
+   * Restore progress from an exported JSON document. Validates and migrates
+   * through the same pipeline as loading from storage; only replaces state on
+   * success so a bad file never wipes an existing save. Returns a result string
+   * the UI can surface.
+   */
+  importProgress(text: string): { ok: true } | { ok: false; reason: string } {
+    const res = parseSave(text);
+    if (!res.ok) return res;
+    this.save = res.save;
+    this.hasSave = true;
+    this.persist(true);
+    this.notify();
+    return { ok: true };
+  }
   toast(kind: Toast['kind'], title: string, text?: string, ms = 4500) {
     const t = { id: this.tid++, kind, title, text };
     this.toasts = [...this.toasts.slice(-3), t];
@@ -153,6 +176,8 @@ class Store {
     if (morph && !g.morphs.includes(morph)) { g.morphs.push(morph); this.toast('rare', `Rare sighting: ${morph}!`, 'A colour morph few have ever seen.', 6000); }
     if (behavior && !g.observed.includes(behavior) && BEHAVIORS[behavior]) g.observed.push(behavior);
     if (isNew) { g.first = Date.now(); this.toast('good', `New species discovered: ${SP[id].name}`, 'Added to your field guide. Photograph it to complete the entry.'); this.addXp(40); this.checkAuto(); }
+    this.collectionCache = null;
+    this.checkAchievements();
     return isNew;
   }
   discoverPOI(id: string, name: string, kind: string) {
@@ -161,6 +186,8 @@ class Store {
     this.toast('good', `Discovered: ${name}`, kind === 'hidden' ? 'A hidden location!' : 'Location unlocked on your map.');
     this.addXp(kind === 'hidden' ? 80 : 30);
     this.checkAuto();
+    this.collectionCache = null;
+    this.checkAchievements();
     this.persist(true);
   }
   /** register a captured photo; returns summary of progression */
@@ -185,6 +212,8 @@ class Store {
     this.addXp(xp);
     this.photos.unshift(p);
     this.checkAuto();
+    this.collectionCache = null;
+    this.checkAchievements();
     this.persist(true);
     this.notify();
     return { newSp, newBeh, xp };
@@ -197,6 +226,8 @@ class Store {
     this.save.stats.sold++;
     saveDb(p);
     this.toast('good', `Sold for ${p.value} cr`, p.label);
+    this.collectionCache = null;
+    this.checkAchievements();
     this.persist(true); this.notify();
   }
   removePhoto(id: string) {
@@ -233,6 +264,8 @@ class Store {
     this.addCredits(m.credits);
     this.toast('rare', `Assignment complete: ${m.title}`, `+${m.credits} credits, +${m.xp} XP`, 6500);
     this.addXp(m.xp);
+    this.collectionCache = null;
+    this.checkAchievements();
     this.persist(true); this.notify();
   }
   submit(m: MissionDef, photoId: string) {
@@ -256,6 +289,47 @@ class Store {
     this.persist(true); this.notify();
   }
   has(up: string) { return this.save.owned.upgrades.includes(up); }
+
+  /** Stage 7 — evaluate all achievements against the current save, caching
+   *  the full roster and the set of unlocked ids. */
+  refreshAchievements(): AchievementResult[] {
+    const results = evaluateAchievements(this.save, SPECIES, { missionsTotal: MISSIONS.length, poiTotal: POI_COUNT });
+    this.achievementCache = results;
+    this.unlockedAchievements = new Set(results.filter((a) => a.unlocked).map((a) => a.id));
+    return results;
+  }
+
+  /** Stage 7 — check for newly-unlocked achievements and toast them. Called
+   *  after meaningful progress. Returns the ids newly unlocked this call. */
+  checkAchievements(): string[] {
+    const prev = this._prevUnlocked ?? new Set<string>();
+    const results = this.refreshAchievements();
+    const newly: string[] = [];
+    for (const a of results) {
+      if (a.unlocked && !prev.has(a.id)) newly.push(a.id);
+    }
+    this._prevUnlocked = new Set(this.unlockedAchievements);
+    for (const id of newly) {
+      const a = results.find((x) => x.id === id);
+      if (a) this.toast('rare', `Achievement: ${a.name}`, a.desc, 6000);
+    }
+    if (newly.length) this.notify();
+    return newly;
+  }
+  private _prevUnlocked: Set<string> | null = null;
+
+  /** Stage 7 — collection completion across all categories (cached). */
+  collection(): CollectionProgress {
+    if (!this.collectionCache) {
+      this.collectionCache = collectionProgress(this.save, SPECIES, POI_COUNT);
+    }
+    return this.collectionCache;
+  }
+
+  /** Stage 7 — validate the current save's structural integrity. */
+  saveHealth(): SaveHealth {
+    return checkSaveHealth(this.save);
+  }
 }
 
 export const POI_TYPES: Record<string, POIType> = {};
@@ -271,7 +345,7 @@ export interface HudState {
   stamina: number; health: number; breath: number; crouch: boolean; sprint: boolean; noise: number;
   cam: { focal: number; aperture: number; shutter: number; iso: number; ev: number; wb: string; af: boolean; focus: number; drive: string; stab: boolean; lens: string; body: string; evErr: number; shots: number; fov: number; dofNear: number; dofFar: number; burst: boolean };
   af: { x: number; y: number; locked: boolean; has: boolean; name: string; dist: number; w: number; h: number };
-  prompt: string | null; objective: string | null; nearPoi: string | null; windDir: number; windSpeed: number; stealth: number; flash: number; fade: number; hurt: number;
+  prompt: string | null; objective: string | null; nearPoi: string | null; windDir: number; windSpeed: number; stealth: number; stealthLabel: string; alerts: number; flash: number; fade: number; hurt: number; perfScale: number; perfTier: string;
   poiList: { id: string; name: string; type: string; bearing: number; dist: number }[];
   subjects: { x: number; y: number; name: string }[];
 }

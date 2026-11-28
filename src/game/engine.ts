@@ -4,8 +4,12 @@ import { Atmosphere, WEATHER_LABEL } from './atmosphere';
 import { Vegetation, windU } from './vegetation';
 import { buildPOIs, POI } from './pois';
 import { Animal, spawnAnimals, WorldCtx } from './animals';
+import { disposeModels } from './models';
 import { PostFX } from './post';
 import { audio } from './audio';
+import { embedExif } from './exif';
+import { aberrationForLens } from './optics';
+import { ResolutionGovernor, shouldUpdateAnimal, effectBudget } from './perf';
 import {
   BODIES, LENSES, APERTURES, SHUTTERS, ISOS, WB_MODES, CamSettings, minAperture, nearestIdx, evOfCamera, sceneKelvin, effectiveWBK, wbGains, cocPx, dofRange, evaluate, PhotoRecord, Subject, LensDef,
 } from './photo';
@@ -25,7 +29,10 @@ export class Engine {
   post!: PostFX; terrain = new Terrain(); tr!: TerrainRenderer; atm!: Atmosphere; veg!: Vegetation; pois: POI[] = []; animals: Animal[] = [];
   glowMat!: THREE.MeshStandardMaterial; fires: THREE.Object3D[] = []; fireLight = new THREE.PointLight(0xff9040, 0, 28, 1.6);
   wctx!: WorldCtx; mapCanvas!: HTMLCanvasElement;
-  running = false; ui: UIName = 'none'; uiTab = ''; last = 0; fpsAcc = 0; fpsN = 0; fps = 60; hudT = 0; elapsed = 0;
+  running = false; ui: UIName = 'none'; uiTab = ''; last = 0; fpsAcc = 0; fpsN = 0; fps = 60; hudT = 0; elapsed = 0; frame = 0;
+  // Stage 6 — performance scaling: adaptive render resolution governor.
+  resGov = new ResolutionGovernor();
+  appliedScale = 1;
   keys = new Set<string>();
   // player
   pos = new THREE.Vector3(); yaw = 0; pitch = 0; vel = new THREE.Vector3(); vy = 0; onGround = true; crouch = 0; crouchOn = false; slow = false;
@@ -42,7 +49,6 @@ export class Engine {
   constructor(canvas: HTMLCanvasElement, public cb: Callbacks) {
     this.canvas = canvas;
     engine = this;
-    (window as any).__wf = this;
   }
 
   get body() { return BODIES.find((b) => b.id === this.s.body)!; }
@@ -131,14 +137,60 @@ export class Engine {
     document.removeEventListener('mouseup', this.onMouseUp);
     document.removeEventListener('wheel', this.onWheel);
     document.removeEventListener('contextmenu', this.onCtx);
+    // Release all GPU resources so a fresh Engine (e.g. a new expedition)
+    // does not accumulate geometries, textures and render targets in memory.
+    this.disposeScene();
+    try { this.post?.rt.dispose(); } catch { /* already gone */ }
+    try { this.terrain.waterTex?.dispose(); } catch { /* already gone */ }
+    disposeModels();
     this.renderer?.dispose();
     if (engine === this) engine = null;
+  }
+
+  /** Traverse the owned scene and dispose every geometry and texture. Materials
+   *  are intentionally left alone: a few are module-level singletons shared with
+   *  future Engine instances, and disposing them would break a subsequent run. */
+  private disposeScene() {
+    const geos = new Set<THREE.BufferGeometry>();
+    const texs = new Set<THREE.Texture>();
+    const walk = (obj: THREE.Object3D) => {
+      for (const child of obj.children.slice()) {
+        const c = child as THREE.Object3D & {
+          geometry?: THREE.BufferGeometry;
+          material?: THREE.Material | THREE.Material[];
+          isMesh?: boolean; isLine?: boolean; isPoints?: boolean; isSprite?: boolean; isInstancedMesh?: boolean;
+        };
+        if (c.isMesh || c.isLine || c.isPoints || c.isSprite || c.isInstancedMesh) {
+          const geo = c.geometry;
+          if (geo && !geos.has(geo)) { geos.add(geo); try { geo.dispose(); } catch { /* */ } }
+          const mats = Array.isArray(c.material) ? c.material : [c.material];
+          for (const m of mats) {
+            if (!m) continue;
+            for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap', 'aoMap', 'bumpMap', 'displacementMap', 'envMap', 'lightMap']) {
+              const t = (m as any)[key];
+              if (t && t.isTexture && !texs.has(t)) { texs.add(t); try { t.dispose(); } catch { /* */ } }
+            }
+            if ((m as THREE.ShaderMaterial).uniforms) {
+              for (const u of Object.values((m as THREE.ShaderMaterial).uniforms)) {
+                const v = (u as any)?.value;
+                if (v && v.isTexture && !texs.has(v)) { texs.add(v); try { v.dispose(); } catch { /* */ } }
+              }
+            }
+          }
+        }
+        walk(child);
+      }
+    };
+    walk(this.scene);
+    this.scene.clear();
   }
 
   // ---------------------------------------------------------------- input
   resize = () => {
     const q = store.save.opts.quality;
-    const pr = Math.min(window.devicePixelRatio || 1, q === 0 ? 1 : q === 1 ? 1.25 : 1.6) * (q === 0 ? 0.8 : 1);
+    const base = Math.min(window.devicePixelRatio || 1, q === 0 ? 1 : q === 1 ? 1.25 : 1.6) * (q === 0 ? 0.8 : 1);
+    // Preserve the governor's current adaptive scale across window resizes.
+    const pr = base * this.resGov.renderScale;
     const w = window.innerWidth, h = window.innerHeight;
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
@@ -147,6 +199,22 @@ export class Engine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   };
+  /**
+   * Stage 6 — apply the adaptive render scale. Computes the effective pixel
+   * ratio from the quality tier's base ratio multiplied by the resolution
+   * governor's scale, then resizes the renderer and post-processing target.
+   * Called when the governor adjusts its scale mid-session.
+   */
+  private applyRenderScale() {
+    const q = store.save.opts.quality;
+    const base = Math.min(window.devicePixelRatio || 1, q === 0 ? 1 : q === 1 ? 1.25 : 1.6) * (q === 0 ? 0.8 : 1);
+    const pr = base * this.resGov.renderScale;
+    const w = window.innerWidth, h = window.innerHeight;
+    this.renderer.setPixelRatio(pr);
+    this.renderer.setSize(w, h, false);
+    this.post.resize(Math.floor(w * pr), Math.floor(h * pr));
+    this.appliedScale = this.resGov.renderScale;
+  }
   lock() { try { const p: any = this.canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch { /* */ } }
   setUI(ui: UIName, tab = '') {
     if (this.ui === ui && !tab) return;
@@ -161,9 +229,21 @@ export class Engine {
   };
   onKeyDown = (e: KeyboardEvent) => {
     if (!this.running) return;
-    if (e.code === 'Tab') { e.preventDefault(); if (e.repeat) return; if (this.ui === 'journal') this.setUI('none'); else if (this.ui === 'none' || this.ui === 'pause') this.setUI('journal', 'missions'); return; }
+    if (e.code === 'Tab') {
+      e.preventDefault();
+      if (e.repeat) return;
+      // Tab toggles the journal from any menu except the forced "dead" overlay.
+      if (this.ui === 'dead') return;
+      if (this.ui === 'journal') this.setUI('none');
+      else this.setUI('journal', 'missions');
+      return;
+    }
     if (this.ui !== 'none') {
-      if (e.code === 'Escape' && this.ui === 'journal') this.setUI('pause');
+      if (e.code === 'Escape') {
+        if (this.ui === 'journal') this.setUI('pause');
+        else if (this.ui === 'pause') this.setUI('none');
+        else if (this.ui === 'camp') this.setUI('none');
+      }
       return;
     }
     if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
@@ -344,6 +424,11 @@ export class Engine {
       this.last = now;
       this.fpsAcc += dt; this.fpsN++;
       if (this.fpsAcc > 0.5) { this.fps = this.fpsN / this.fpsAcc; this.fpsAcc = 0; this.fpsN = 0; }
+      // Stage 6 — feed the frame time to the adaptive resolution governor and
+      // re-apply the render scale when it changes.
+      this.resGov.sample(Math.max(dt * 1000, 0.1));
+      if (Math.abs(this.resGov.renderScale - this.appliedScale) > 0.001) this.applyRenderScale();
+      this.frame++;
       if (this.ui === 'none') this.update(dt);
       else if (this.ui === 'dead') { this.respawnT -= dt; this.fade = clamp(this.fade + dt * 0.8); if (this.respawnT < 0) this.respawn(); }
       if (this.ui !== 'journal') this.render(dt);
@@ -360,7 +445,7 @@ export class Engine {
     this.updatePlayer(dt);
     this.updateGear(dt);
     this.updateCamera(dt);
-    this.atm.update(dt, this.camera.position, this.forestD);
+    this.atm.update(dt, this.camera.position, this.forestD, this.terrain.biome(this.pos.x, this.pos.z));
     this.wctx.hour = this.atm.hour;
     this.updateWorld(dt);
     this.updateAnimals(dt);
@@ -499,7 +584,7 @@ export class Engine {
     const cam = this.camera;
     if (this.raise > 0.6) {
       cam.getWorldDirection(this.camDir);
-      let target = Infinity, name = '';
+      let target: number, name = '';
       if (s.af) {
         let best: Animal | null = null, bs = 1e9;
         for (const a of this.animals) {
@@ -683,7 +768,15 @@ export class Engine {
 
   updateAnimals(dt: number) {
     const cam = this.camera.position;
-    for (const a of this.animals) a.update(dt, this.wctx, cam);
+    // Stage 6 — skip full AI updates for distant animals. Near wildlife keeps
+    // per-frame fidelity; far herds update on a coarser cadence, cutting the
+    // per-frame AI cost for the bulk of the population.
+    for (const a of this.animals) {
+      if (a.dead || a.state === 'respawn') { a.update(dt, this.wctx, cam); continue; }
+      const dist = a.pos.distanceTo(cam);
+      if (!shouldUpdateAnimal(dist, this.frame)) continue;
+      a.update(dt, this.wctx, cam);
+    }
   }
 
   updateAudio(dt: number) {
@@ -734,9 +827,14 @@ export class Engine {
   commitPhoto(ev: ReturnType<typeof evaluate>, img: string, burstN: number) {
     const s = this.s;
     const wb = WB_MODES.find((m) => m.k === s.wb)?.label || 'AWB';
+    const t = Date.now();
+    const exif = { focal: Math.round(s.focal), aperture: s.aperture, shutter: s.shutter, iso: s.iso, ev: s.ev, wb, lens: this.lens.name, body: this.body.name, focus: this.focusDist };
+    // Embed the camera settings + in-game GPS as real EXIF into the JPEG so a
+    // downloaded photograph carries authentic metadata.
+    const embeddedImg = embedExif(img, { body: this.body.name, lens: this.lens.name, focal: exif.focal, aperture: exif.aperture, shutter: exif.shutter, iso: exif.iso, ev: exif.ev, wb, focus: this.focusDist, x: this.pos.x, z: this.pos.z, t });
     const rec: PhotoRecord = {
-      id: `p${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`, t: Date.now(), img, subjects: ev.results, primary: ev.primary, score: ev.score, grade: ev.grade, value: ev.value, xp: 0,
-      breakdown: ev.breakdown, notes: ev.notes, exif: { focal: Math.round(s.focal), aperture: s.aperture, shutter: s.shutter, iso: s.iso, ev: s.ev, wb, lens: this.lens.name, body: this.body.name, focus: this.focusDist },
+      id: `p${t.toString(36)}${Math.floor(Math.random() * 1000)}`, t, img: embeddedImg, subjects: ev.results, primary: ev.primary, score: ev.score, grade: ev.grade, value: ev.value, xp: 0,
+      breakdown: ev.breakdown, notes: ev.notes, exif,
       biome: this.lastBiome, hour: this.atm.hour, weather: WEATHER_LABEL[this.atm.weather], x: this.pos.x, z: this.pos.z, sold: false, fav: false, label: ev.label, day: this.atm.dayCount, sunY: this.atm.sunY,
     };
     rec.subjects.forEach((r: any) => delete r._parts);
@@ -765,7 +863,10 @@ export class Engine {
       const g = wbGains(effectiveWBK(s, sceneK), new THREE.Vector3());
       u.uWB.value.set(lerp(1, g.x, k), lerp(1, g.y, k), lerp(1, g.z, k));
     } else u.uWB.value.set(1, 1, 1);
-    const dofOn = raise > 0.85 && this.focusDist > 0;
+    // Stage 6 — gate the heaviest post-processing effects against the frame
+    // budget so DOF/motion blur yield when the GPU is struggling.
+    const budget = effectBudget(1000 / Math.max(this.fps, 1));
+    const dofOn = raise > 0.85 && this.focusDist > 0 && budget.dof;
     u.uDof.value = dofOn ? 1 : 0;
     u.uFocus.value = this.focusDist;
     u.uCoc.value = cocPx(s.focal, s.aperture, this.focusDist, 1e9) * scaleH;
@@ -776,6 +877,11 @@ export class Engine {
     u.uTime.value = this.elapsed;
     u.uFade.value = this.fade; u.uHurt.value = this.hurtFx; u.uFlash.value = this.flash * 0.0;
     u.uSat.value = 1.08 + a.fogAmt * -0.1;
+    // Lens optical identity (Stage 5): chromatic aberration + barrel
+    // distortion driven by focal length and the equipped lens's sharpness.
+    const ab = aberrationForLens(this.lens, s.focal);
+    u.uCa.value = lerp(ab.ca, 0, 1 - k);
+    u.uDistort.value = lerp(ab.distort, 0, 1 - k);
     // motion blur
     const capturing = !!this.pending;
     const fovR = (cam.fov * Math.PI) / 180;
@@ -786,7 +892,7 @@ export class Engine {
     const lim = (capturing ? 70 : 14) * scaleH;
     const l = Math.hypot(vx, vy);
     if (l > lim) { vx *= lim / l; vy *= lim / l; }
-    u.uMb.value = raise > 0.85 ? 1 : 0;
+    u.uMb.value = raise > 0.85 && budget.mb ? 1 : 0;
     u.uMbDir.value.set(vx / this.post.w, vy / H);
     // subject blur
     const sub = this.afTarget;
@@ -827,6 +933,20 @@ export class Engine {
       return { id: p.id, name: store.save.pois[p.id] ? p.name : '???', type: p.type, bearing: ((ang + 360) % 360), dist: Math.hypot(dx, dz) };
     });
     const nearPoi = this.pois.find((p) => store.save.pois[p.id] && Math.hypot(p.x - this.pos.x, p.z - this.pos.z) < 60);
+    // Stealth feedback: count animals currently aware of the player (detected
+    // or alerted) within perception range, then derive a qualitative label.
+    let alerts = 0;
+    for (const a of this.animals) {
+      if (a.dead) continue;
+      const d = a.pos.distanceTo(this.pos);
+      if (d > 420) continue;
+      if (a.detect > 0.1 || a.alert > 0.35) alerts++;
+    }
+    let stealthLabel: string;
+    if (alerts > 0) stealthLabel = alerts >= 3 ? 'ALERT' : 'SPOTTED';
+    else if (this.stealth > 0.7) stealthLabel = 'HIDDEN';
+    else if (this.stealth > 0.45) stealthLabel = 'LOW';
+    else stealthLabel = 'EXPOSED';
     const st: HudState = {
       raised: this.raise, paused: this.ui !== 'none', fps: this.fps, hour: a.hour, day: a.dayCount, weather: WEATHER_LABEL[a.weather], temp: Math.round(8 + 14 * a.dayAmt - 6 * a.rain - this.pos.y * 0.04),
       heading, x: this.pos.x, z: this.pos.z, biome: this.lastBiome, alt: this.pos.y, stamina: this.stamina, health: this.health, breath: this.breath, crouch: this.crouchOn, sprint: this.sprinting, noise: this.noise,
@@ -835,7 +955,8 @@ export class Engine {
         evErr: this.evErr, shots: store.save.stats.shots, fov: this.camera.fov, dofNear: dof.near, dofFar: dof.far, burst: !!this.burst,
       },
       af: { x: this.afScr.x, y: this.afScr.y, locked: this.afLocked, has: this.afHas && s.af, name: (this as any)._afName || '', dist: this.afTarget ? this.afTarget.pos.distanceTo(this.camera.position) : this.focusDist, w: this.afScr.w, h: this.afScr.h },
-      prompt: this.prompt, objective: null, nearPoi: nearPoi ? nearPoi.name : null, windDir: (Math.atan2(a.windVec.x, -a.windVec.y) * 180) / Math.PI, windSpeed: a.windSpeed, stealth: this.stealth, flash: this.flash, fade: this.fade, hurt: this.hurtFx,
+      prompt: this.prompt, objective: null, nearPoi: nearPoi ? nearPoi.name : null, windDir: (Math.atan2(a.windVec.x, -a.windVec.y) * 180) / Math.PI, windSpeed: a.windSpeed, stealth: this.stealth, stealthLabel, alerts, flash: this.flash, fade: this.fade, hurt: this.hurtFx,
+      perfScale: this.resGov.renderScale, perfTier: this.fps >= 55 ? 'HI' : this.fps >= 40 ? 'MED' : this.fps >= 28 ? 'LOW' : 'CRIT',
       poiList, subjects: [],
     };
     hud.set(st);

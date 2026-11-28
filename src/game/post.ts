@@ -10,7 +10,7 @@ uniform float uExposure, uFocus, uCoc, uCocMax, uDof, uVig, uNoise, uTime, uFade
 uniform vec3 uWB;
 uniform vec2 uMbDir, uSubjVel;
 uniform vec4 uSubj;
-uniform float uCine;
+uniform float uCine, uCa, uDistort;
 
 float linDepth(vec2 uv){ float z = texture2D(tDepth, uv).x*2.-1.; return 2.*uNear*uFar/(uFar+uNear - z*(uFar-uNear)); }
 float cocOf(float d){ d = min(d, 30000.); return min(uCoc * abs(d-uFocus)/max(d,0.05), uCocMax); }
@@ -22,7 +22,18 @@ float lum(vec3 c){ return dot(c, vec3(0.2126,0.7152,0.0722)); }
 void main(){
   vec2 uv = vUv;
   float aspect = uRes.x/uRes.y;
-  vec3 col = texture2D(tColor, uv).rgb;
+  // --- Lens optical identity (Stage 5) ------------------------------------
+  // Barrel/pincushion distortion + radial chromatic aberration, applied to
+  // the base sample before depth-of-field. uv is in [0,1]; we work in a
+  // centre-relative, aspect-corrected coordinate for the radial terms.
+  vec2 q = (uv - 0.5) * vec2(aspect, 1.0);
+  float r2 = dot(q, q);
+  vec2 duv = uv - q * uDistort * r2 * 1.4;
+  vec2 caOff = q * (uCa * 0.004) * (0.25 + r2 * 2.2);
+  vec3 col;
+  col.r = texture2D(tColor, duv + caOff).r;
+  col.g = texture2D(tColor, duv).g;
+  col.b = texture2D(tColor, duv - caOff).b;
   float d0 = linDepth(uv);
   if (uDof > 0.5) {
     float c0 = cocOf(d0)*0.5;
@@ -64,7 +75,6 @@ void main(){
   float l = lum(tm);
   tm = mix(vec3(l), tm, uSat);
   tm = mix(tm, tm*tm*(3.-2.*tm), 0.18);
-  vec2 q = (uv-0.5)*vec2(aspect,1.);
   float rr = length(q);
   tm *= 1.0 - uVig*smoothstep(0.3, 1.0, rr);
   // ISO grain
@@ -98,6 +108,7 @@ export class PostFX {
         uExposure: { value: 1 }, uFocus: { value: 10 }, uCoc: { value: 0 }, uCocMax: { value: 20 }, uDof: { value: 0 }, uVig: { value: 0.25 }, uNoise: { value: 0 },
         uTime: { value: 0 }, uFade: { value: 0 }, uHurt: { value: 0 }, uFlash: { value: 0 }, uSat: { value: 1.08 }, uMb: { value: 0 }, uSubjOn: { value: 0 },
         uWB: { value: new THREE.Vector3(1, 1, 1) }, uMbDir: { value: new THREE.Vector2() }, uSubjVel: { value: new THREE.Vector2() }, uSubj: { value: new THREE.Vector4() }, uCine: { value: 0 },
+        uCa: { value: 0 }, uDistort: { value: 0 },
       },
     });
     const g = new THREE.BufferGeometry();

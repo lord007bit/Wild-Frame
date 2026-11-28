@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { clamp, lerp, smoothstep, damp, noise2, rr } from './util';
-import { Terrain, HALF, WL } from './terrain';
+import { clamp, smoothstep, damp, noise2, rr } from './util';
+import { Terrain, WL, Biome } from './terrain';
+import { biomePalette } from './biome';
 
 export type WeatherType = 'clear' | 'partly' | 'overcast' | 'fog' | 'rain' | 'storm';
 export const WEATHER_LABEL: Record<WeatherType, string> = { clear: 'Clear', partly: 'Partly Cloudy', overcast: 'Overcast', fog: 'Misty Fog', rain: 'Rain', storm: 'Thunderstorm' };
@@ -26,7 +27,15 @@ void main(){
   float h = max(v.y,0.);
   vec3 col = mix(uHorizon, uZenith, pow(h,0.5));
   float sd = max(dot(v,uSunDir),0.);
-  col += uSunColor*uSunAmt*(pow(sd,6.)*0.25 + pow(sd,64.)*0.6 + smoothstep(0.99955,0.9998,sd)*40.)*(1.-uCover*0.85);
+  // Stage 5 — atmosphere identity: a layered sun aureole (wide glow + tight
+  // disc) plus a golden-hour horizon bloom that intensifies near sunrise/
+  // sunset, giving the sky a physical, atmospheric character.
+  float aureole = pow(sd,2.)*0.10 + pow(sd,8.)*0.30 + pow(sd,64.)*0.6 + smoothstep(0.99955,0.9998,sd)*40.;
+  col += uSunColor*uSunAmt*aureole*(1.-uCover*0.85);
+  // golden-hour horizon bloom: strongest when the sun rides low
+  float gold = smoothstep(0.18, -0.05, uSunDir.y) * (1. - smoothstep(-0.25, -0.1, uSunDir.y));
+  float horizonGlow = smoothstep(0.16, 0.0, abs(v.y)) * gold;
+  col += uSunColor * horizonGlow * (0.5 + uSunAmt) * (1. - uCover*0.7);
   float md = dot(v,uMoonDir);
   col += vec3(0.8,0.88,1.)*uNight*smoothstep(0.9993,0.9997,md)*3.0*(1.-uCover);
   col += vec3(0.5,0.6,0.9)*uNight*pow(max(md,0.),40.)*0.15*(1.-uCover);
@@ -117,7 +126,7 @@ export class Atmosphere {
   sunDir = new THREE.Vector3(); moonDir = new THREE.Vector3();
   sunY = 0.5; dayAmt = 1; L = 1; evNeeded = 14; properExp = 0.75; eyeExp = 0.75; night = 0;
   horizon = new THREE.Color(); zenith = new THREE.Color(); sunColor = new THREE.Color();
-  sun: THREE.DirectionalLight; moon: THREE.DirectionalLight; hemi: THREE.HemisphereLight;
+  sun: THREE.DirectionalLight; moon: THREE.DirectionalLight; hemi: THREE.HemisphereLight; ambient: THREE.AmbientLight;
   sky: THREE.Mesh; rainMesh: THREE.LineSegments;
   skyU: Record<string, { value: any }>;
   waterU: Record<string, { value: any }>;
@@ -130,6 +139,8 @@ export class Atmosphere {
     scene.fog = this.fog;
     this.hemi = new THREE.HemisphereLight(0xaaccff, 0x445533, 1);
     scene.add(this.hemi);
+    this.ambient = new THREE.AmbientLight(0xffffff, 0.28);
+    scene.add(this.ambient);
     this.sun = new THREE.DirectionalLight(0xffffff, 3);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -230,7 +241,7 @@ export class Atmosphere {
     this.hour = h;
   }
 
-  update(dt: number, cam: THREE.Vector3, localShade = 0) {
+  update(dt: number, cam: THREE.Vector3, localShade = 0, biome: Biome = Biome.Grass) {
     this.elapsed += dt;
     this.hour += dt * this.timeScale;
     if (this.hour >= 24) { this.hour -= 24; this.dayCount++; }
@@ -298,12 +309,22 @@ export class Atmosphere {
     this.moon.target.position.copy(cam);
     const hs = new THREE.Color(0.55, 0.7, 1.0).multiplyScalar(0.9).lerp(new THREE.Color(0.35, 0.3, 0.45), twk * 0.4);
     const hn = new THREE.Color(0.05, 0.08, 0.2);
-    this.hemi.color.copy(hn).lerp(hs, dayAmt);
-    this.hemi.groundColor.setRGB(0.1, 0.11, 0.07).lerp(new THREE.Color(0.32, 0.3, 0.2), dayAmt);
+    // Biome identity (Stage 5): tint the hemisphere fill and ambient mood by
+    // the active biome, blended with the day/night sky so the look stays
+    // coherent across the day cycle.
+    const bp = biomePalette(biome);
+    const bSky = new THREE.Color(bp.sky[0], bp.sky[1], bp.sky[2]);
+    const bGround = new THREE.Color(bp.ground[0], bp.ground[1], bp.ground[2]);
+    const bAmbient = new THREE.Color(bp.ambient[0], bp.ambient[1], bp.ambient[2]);
+    this.hemi.color.copy(hn).lerp(hs, dayAmt).lerp(bSky, 0.55);
+    this.hemi.groundColor.copy(bGround).lerp(new THREE.Color(0.32, 0.3, 0.2), dayAmt * 0.5);
     this.hemi.intensity = (0.1 + 0.95 * dayAmt * (1 - 0.15 * over) + 0.1 * this.night * moonUp) + this.flash * 4;
+    // Extra ambient tint biases the mood (warm savanna, cool alpine, murky wetland).
+    this.ambient.color.copy(bAmbient);
+    this.ambient.intensity = 0.12 + 0.16 * dayAmt * (1 - 0.4 * over);
 
-    // fog
-    this.fog.color.copy(this.horizon);
+    // fog — biome-tinted haze instead of a flat grey
+    this.fog.color.copy(this.horizon).lerp(new THREE.Color(bp.fog[0], bp.fog[1], bp.fog[2]), 0.6);
     this.fog.density = 0.0027 + this.fogAmt * 0.011 + this.rain * 0.0022 + twk * 0.0006;
 
     // rain
@@ -326,6 +347,3 @@ export class Atmosphere {
     this.flash = Math.max(0, this.flash - dt * 4);
   }
 }
-
-export function windAt(a: Atmosphere) { return a.windSpeed; }
-export const BOUNDS = HALF - 30;

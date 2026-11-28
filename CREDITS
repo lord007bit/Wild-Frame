@@ -1,0 +1,39 @@
+# Credits
+
+**WILD FRAME** is an independent, asset-free wildlife photography game. All
+terrain, animals, vegetation, textures, weather and audio are generated
+procedurally at runtime — there are no downloaded art, model or audio assets.
+
+## Project
+
+- **Concept, design and implementation** — Wild Frame contributors.
+- **Rendering, world generation, animal AI, photography and audio** — written
+  from scratch on top of the libraries listed below.
+
+## Third-party libraries
+
+Wild Frame is built on the following open-source libraries. Each is used under
+its own license (all MIT unless noted); thanks to their authors.
+
+| Library | Role | License |
+| --- | --- | --- |
+| [three.js](https://threejs.org/) | WebGL rendering, procedural world, post-processing | MIT |
+| [React](https://react.dev/) | UI components and state | MIT |
+| [Vite](https://vitejs.dev/) | Dev server and bundler | MIT |
+| [Tailwind CSS](https://tailwindcss.com/) | Styling | MIT |
+| [TypeScript](https://www.typescriptlang.org/) | Language and type-checking | MIT |
+| [vite-plugin-singlefile](https://github.com/vite-plugin/singlefile) | Single-file production build | MIT |
+| [Vitest](https://vitest.dev/) | Unit testing | MIT |
+
+Type definitions for npm packages (`@types/three`, `@types/react`,
+`@types/react-dom`, `@types/node`) are sourced from [DefinitelyTyped](https://github.com/DefinitelyTyped/DefinitelyTyped)
+and are also MIT-licensed.
+
+## Procedural inspiration
+
+The all-procedural, no-asset approach follows well-established patterns in the
+open Three.js community (fractal-brownian-motion terrain, instanced vegetation,
+procedural animal geometry, GLSL weather and Web Audio synthesis). Reference
+implementations consulted during research include fully procedural nature worlds
+such as *Serenity*, *deep-forest* and *chestnut*; the specific code, models and
+assets here are original to this project.

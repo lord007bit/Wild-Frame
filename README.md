@@ -1,1 +1,198 @@
-Wild Frame - Wildlife photography game Brief :- "WILD FRAME — AAA Wildlife Photography Adventure Build WILD FRAME, a high-quality, realistic, first-person open-world wildlife photography game. Create a complete, playable game with AAA-style environmental visuals, realistic wildlife, immersive exploration, high-quality gameplay systems, and a fully functional photography mechanic. This must feel like a real game, not a prototype, walking simulator, or basic wildlife demo. World & Exploration: Create a large, beautiful, explorable wildlife reserve with multiple distinct ecosystems, including dense forests, grasslands, wetlands, rivers, lakes, mountain terrain, rocky areas, and remote wilderness. The world should have substantial scale, natural elevation, winding trails, hidden locations, observation points, camps, water sources, and wildlife habitats. It should feel like a real nature reserve rather than a small game level. Include realistic environmental details, vegetation density, atmospheric fog, changing weather, day/night cycles, sunrise, sunset, dynamic lighting, wind, water, and environmental ambience. First-Person Experience Implement a proper first-person player experience with smooth movement, sprinting, crouching, walking quietly, terrain-aware movement, realistic head movement, footsteps, and immersive environmental interaction. The player should physically carry and operate photography equipment. Include equipment animations, camera raising/lowering, looking through the viewfinder, zooming, and realistic first-person camera handling. Wildlife & AI: Populate the world with a diverse range of realistic animals, including mammals, birds, predators, herbivores, and smaller wildlife. Animals must have actual AI behaviors rather than standing still. Implement roaming, grazing, drinking, resting, hunting, fleeing, investigating sounds, interacting with other animals, territorial behavior, group movement, and habitat-specific routines. Animal behavior should respond to player distance, movement, noise, wind direction, time of day, weather, and other environmental conditions. Include natural encounters, rare sightings, herds, predator-prey interactions, and unpredictable wildlife moments. REAL PHOTOGRAPHY SYSTEM: Photography must be a major gameplay mechanic, not just pressing a button to capture the screen. Implement a fully operational photography camera with: Optical zoom and focal length adjustment. Autofocus and manual focus. Focus distance and depth of field. Aperture adjustment affecting depth of field. Shutter speed affecting motion blur. ISO affecting exposure and image noise. Exposure compensation. White balance. Camera stabilization. Burst photography. Camera lens and viewfinder interface. Realistic camera movement and handling. Photo capture, preview, gallery, and saved photographs. Camera settings must actually affect the captured photograph and gameplay. A badly exposed, unfocused, noisy, blurred, or poorly composed photo should produce different results from a properly captured photograph. Create a photography evaluation system that assesses focus, sharpness, composition, lighting, exposure, distance, subject visibility, behavior captured, rarity, species identification, and photographic quality. Photographing animals performing interesting behaviors should be more valuable than simply photographing them standing still. Gameplay & Progression Include a photography career with assignments, challenges, contracts, exploration objectives, species discoveries, behavior documentation, rare wildlife encounters, rewards, unlockable camera equipment, lenses, upgrades, and progression. Create a wildlife field guide that records discovered species, photographed animals, habitats, behavioral observations, and best photographs. Add a photography journal, photo gallery, mission board, equipment inventory, map, GPS, species tracking, and statistics. Give players meaningful objectives while allowing them to freely explore, observe, and photograph wildlife without constantly following missions. Visual & Audio Quality Target a premium, realistic AAA-style visual experience. Use high-quality realistic 3D animal models, detailed terrain, dense vegetation, convincing animal animations, realistic water, cinematic lighting, natural atmospheric effects, excellent materials, and professional environmental composition. Audio should include immersive spatial wildlife sounds, birds, insects, wind, rain, water, footsteps, distant animal calls, camera shutter sounds, and environmental ambience. Overall Requirements True first-person gameplay. Large explorable world with substantial scale. High-quality realistic 3D visuals. Convincing wildlife AI and natural animal behavior. Functional photography mechanics with actual camera settings. Meaningful progression and missions. Complete UI and game systems. Optimized performance without destroying visual quality. A polished, immersive, playable game with a consistent AAA wildlife adventure feel. Prioritize actual gameplay depth, world scale, realism, quality, and immersion. Build a complete game rather than a small proof-of-concept or showcase scene."
+# WILD FRAME
+
+A first-person, open-world **wildlife photography adventure** built entirely with
+procedural geometry — no downloaded 3D assets. Walk a 2 km × 2 km reserve across
+several ecosystems, master a realistic camera, read the wind, and capture the
+moments that matter.
+
+> **About the "AAA" framing.** Wild Frame aims for a polished, immersive
+> experience, but it is an independent, asset-free project: every terrain,
+> animal, plant and texture is generated procedurally with Three.js. Treat it as
+> a high-quality procedural prototype rather than a commercial AAA title.
+
+## Features
+
+- **Vast procedural world** — 2 km × 2 km reserve with FBM terrain, eight
+  ecosystems (dense forest, savanna, wetlands, river, lake, mountains, rocky
+  cliffs, alpine), winding trails, hidden locations, camps, lookouts and water
+  sources.
+- **Atmosphere & simulation** — full day/night cycle, sunrise/sunset, dynamic
+  lighting, fog, wind, changing weather (clear, rain, thunderstorm), and a
+  time-of-day system that drives animal activity.
+- **Visual fidelity & identity** — each biome carries its own atmospheric
+  palette (tinted fog, hemisphere sky/ground fill and ambient mood) so the
+  savanna, forest, wetlands, badlands, alpine and waters each read distinctly;
+  the sky renders a layered sun aureole with a golden-hour horizon bloom; and
+  the camera applies per-lens optical identity — radial chromatic aberration
+  and barrel distortion that fall off with focal length and lens sharpness.
+- **Adaptive performance** — a resolution governor dynamically scales the
+  render resolution up or down from measured frame times to hold the 60 fps
+  target; distant animals update on a coarser AI cadence; and the heavy
+  depth-of-field / motion-blur passes yield under frame-budget pressure. A
+  live HUD indicator reports the current frame rate and render scale.
+- **Long-term engagement** — a career **achievements** system (bronze →
+  legendary milestones over photography, exploration, collection and
+  progression) rewards sustained play across sessions; a **collection
+  completion** board tracks progress across species, rare morphs, biomes,
+  behaviours and locations; and a **save-health** check validates structural
+  integrity on load so corruption is detected rather than crashing mid-game.
+- **First-person movement** — sprint, crouch, slow quiet walking, terrain-aware
+  locomotion, jumping, head bob, footsteps and environmental interaction.
+- **Wildlife & AI** — a diverse fauna (mammals, birds, predators, herbivores)
+  with real behaviours: roaming, grazing, drinking, resting, hunting, fleeing,
+  investigating sounds, group movement and territoriality. Behaviour responds to
+  player distance, noise, wind direction, time of day and weather. Rare colour
+  morphs occur naturally.
+- **Real photography system** — optical zoom, autofocus / manual focus, depth of
+  field, aperture, shutter speed (motion blur), ISO (noise), exposure
+  compensation, white balance, image stabilisation and burst shooting. Every
+  setting genuinely affects the captured frame and its score.
+- **Authentic photo metadata** — captured JPEGs carry real **EXIF** data written
+  by a dependency-free APP1 writer: camera body, lens, focal length, aperture,
+  shutter, ISO, exposure bias, white balance, focus distance and a GPS position
+  mapped from the in-game world coordinates, so downloaded photos are
+  self-documenting.
+- **Photography evaluation** — each shot is scored on focus, sharpness,
+  composition, lighting, exposure, noise, distance, subject visibility,
+  behaviour and rarity, then graded S → F and valued for selling.
+- **Gallery, auto-curation & slideshow** — a photo gallery with filters and
+  sorting, **auto-curated highlight sets** (best shots, best per species, rare
+  finds, favourites), and a full-screen auto-advancing **slideshow** over any
+  curated or filtered set.
+- **Career & progression** — assignments, contracts, challenges, exploration
+  goals, species discoveries, behaviour documentation, credits, XP, levels and
+  an equipment shop (camera bodies, lenses, field upgrades).
+- **Field guide, journal & gallery** — a wildlife field guide recording
+  sightings and best photos, a mission board, a photo gallery with filters and
+  sorting, and detailed career statistics.
+- **Stealth feedback** — a live stealth meter with a qualitative label
+  (Hidden / Low / Exposed) and a live count of animals currently aware of you
+  (Spotted / Alert), so you can tell exactly how the wildlife is reacting to
+  your approach.
+- **Map & GPS** — a live map with discovered locations, last sightings, animal
+  tracking (with the right upgrade), a compass with bearings to nearby POIs,
+  and a complete on-screen **map legend** documenting every symbol.
+- **Persistent saves** — progress is saved to `localStorage` (with a versioned,
+  migratable schema); photographs are stored as images in IndexedDB. Export and
+  import a backup at any time from the pause menu. Progress is flushed on
+  hide/unload.
+- **Synthesised audio** — wind, rain, water, footsteps, animal calls, birdsong
+  and camera shutters, all generated with the Web Audio API (no audio assets).
+
+## Tech stack
+
+- **Three.js** — WebGL rendering, procedural terrain, vegetation, animals,
+  post-processing and lighting.
+- **React 19 + TypeScript** — UI (HUD, journal, menus, gallery).
+- **Vite** — dev server and bundler; **`vite-plugin-singlefile`** emits a single
+  self-contained `index.html`.
+- **Tailwind CSS v4** — styling.
+- **Vitest** — unit tests for the pure game-logic modules.
+- **Web Audio API** — procedural sound synthesis.
+
+## Getting started
+
+Requires Node.js 18+.
+
+```bash
+npm install      # install dependencies
+npm run dev      # start the dev server (http://localhost:5173)
+```
+
+### Other scripts
+
+```bash
+npm run typecheck   # TypeScript type-check (no emit)
+npm run lint        # ESLint
+npm run build       # type-check, then produce a single-file build in dist/
+npm run preview     # serve the production build locally
+npm test            # type-check, then run the unit test suite
+npm run test:watch  # run tests in watch mode
+npm run check:budget # verify the production bundle stays within the size budget
+```
+
+Open the dev/preview URL in a browser, click to capture the pointer, and press
+**Tab** to open the journal. Best experienced in fullscreen with a GPU and
+headphones.
+
+## Controls
+
+| Exploration | | Photography | |
+|---|---|---|---|
+| `W A S D` | Move | Right Mouse / `F` | Raise camera |
+| `Shift` | Sprint (hold) | Left Mouse | Take photo (hold for burst) |
+| `C` | Crouch (quiet, steady) | Mouse Wheel | Zoom (focal length) |
+| `Z` | Toggle slow walk | `Q` / `E` | Shutter slower / faster |
+| `Space` | Jump | `R` / `T` | Aperture wider / narrower |
+| `Mouse` | Look | `1` / `2` | ISO lower / higher |
+| `E` | Use camp / interact | `3` / `4` | Exposure comp − / + |
+| `M` / `J` | Map / Field guide | `5` | Cycle white balance |
+| `Tab` | Journal | `G` | Autofocus / manual focus |
+| `Esc` | Close menu / resume | `[` / `]` | Manual focus nearer / farther |
+| | | `B` | Drive: single / burst |
+| | | `N` | Image stabilisation on / off |
+| | | `V` | Swap lens |
+| | | `Shift` (raised) | Hold breath — steadier shots |
+
+## Architecture
+
+```
+src/
+  game/
+    engine.ts       Three.js render loop, player, input, HUD state, lifecycle
+    terrain.ts      FBM terrain, biomes, water, map canvas
+    vegetation.ts   Instanced trees, grass and rock scatter
+    animals.ts      Animal AI, spawning, herd and predator behaviour
+    models.ts       Procedural animal body geometry, coat material, caching/disposal
+    atmosphere.ts   Sky, sun, clouds, fog, weather, lighting
+    post.ts         Post-processing (tone mapping, colour, lens optics, effects)
+    optics.ts       Lens optical identity (chromatic aberration + distortion)
+    biome.ts        Biome visual-identity palettes (fog, lighting, ambient)
+    perf.ts         Adaptive performance (resolution governor, AI cadence, effect budget)
+    achievements.ts Long-term achievements catalog + evaluation
+    collection.ts   Collection completion across categories
+    savehealth.ts   Save structural-integrity validation
+    audio.ts        Web Audio synthesis and spatialisation
+    photo.ts        Gear catalog, exposure/DOF/CoC math, evaluation
+    species.ts      Species definitions and behaviours
+    pois.ts         Points of interest (camps, lookouts, hidden spots)
+    save.ts         Save schema, versioning, migration, export/import
+    state.ts        Store, persistence, missions, HUD state, IndexedDB
+    util.ts         Shared math helpers
+  ui/
+    Hud.tsx         Compass, minimap, toasts, photo card
+    Viewfinder.tsx  Camera HUD (exposure, AF, DOF, histogram)
+    Journal.tsx     Missions, field guide, gallery, gear, map, stats
+    Menus.tsx       Pause, camp and death overlays
+    Title.tsx       Title and loading screens
+    Controls.tsx    Control reference
+    common.tsx      Shared UI primitives
+  App.tsx           Root: phases, engine lifecycle, global save flush
+```
+
+The game logic (exposure math, species data, mission matching, save migration)
+is deliberately separated from rendering and the DOM so it can be unit-tested.
+
+## Save data & backups
+
+Progress lives in `localStorage` under `wildframe-save-v2` and is versioned
+(`save.ts`). The schema supports migrations: when the shape changes, bump
+`CURRENT_VERSION` and add a `MIGRATIONS` entry — older saves are migrated
+automatically on load. Photographs are stored separately in IndexedDB. Use
+**Backup** in the pause menu to export a JSON file and **Restore** to load one
+back.
+
+## Testing
+
+`npm test` runs the Vitest suite, which covers the pure logic: exposure and
+depth-of-field math, photo evaluation, species/mission matching, save
+migration, EXIF, photo curation, lens optical identity, biome palettes,
+adaptive-performance governors, achievements, collection progress and
+save-health validation.
+migration/validation. Run `npm run typecheck` for a standalone type check.
+
+## License & credits
+
+See [LICENSE](LICENSE) and [CREDITS](CREDITS). All art, geometry and audio are
+generated procedurally at runtime; the only third-party code is the JavaScript
+libraries listed under Tech stack, each under its own license.

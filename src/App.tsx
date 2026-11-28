@@ -23,6 +23,21 @@ export default function App() {
 
   useEffect(() => { initStore(); setHasSave(store.hasSave); }, []);
   useEffect(() => () => { engRef.current?.dispose(); }, []);
+  // Flush the save whenever the page is hidden, unloaded or closed so progress
+  // is not lost to a tab being killed or the browser shutting down.
+  useEffect(() => {
+    const flush = () => { try { store.persist(true); } catch { /* ignore */ } };
+    const onVis = () => { if (document.visibilityState === 'hidden') flush(); };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('beforeunload', flush);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('beforeunload', flush);
+      flush();
+    };
+  }, []);
 
   const begin = useCallback(async (fresh: boolean) => {
     if (fresh) { store.reset(); await clearDb(); store.photos = []; }
