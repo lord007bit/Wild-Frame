@@ -32,21 +32,24 @@ export function Title({ onStart, hasSave }: { onStart: (fresh: boolean) => void;
           Walk a vast wildlife reserve — forests, savanna, wetlands and snow-capped peaks. Master your camera, read the wind, and capture the moments that matter.
         </p>
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-          {hasSave && <Btn kind="primary" className="px-8 py-3 text-base" onClick={() => onStart(false)}>Continue Expedition</Btn>}
-          <Btn kind={hasSave ? 'default' : 'primary'} className="px-8 py-3 text-base" onClick={() => onStart(true)}>{hasSave ? 'New Expedition' : 'Begin Expedition'}</Btn>
-          <Btn kind="ghost" onClick={() => setHelp(!help)}>{help ? 'Hide' : 'Controls'}</Btn>
+          {hasSave && <Btn kind="primary" className="px-8 py-3 text-base" onClick={() => onStart(false)} ariaLabel="Continue the current expedition">Continue Expedition</Btn>}
+          <Btn kind={hasSave ? 'default' : 'primary'} className="px-8 py-3 text-base" onClick={() => onStart(true)} ariaLabel={hasSave ? 'Start a new expedition' : 'Start the expedition'}>{hasSave ? 'New Expedition' : 'Begin Expedition'}</Btn>
+          <Btn kind="ghost" onClick={() => setHelp(!help)} ariaLabel="Show or hide the controls help">{help ? 'Hide' : 'Controls'}</Btn>
         </div>
         <div className="mt-6 flex flex-wrap items-center justify-center gap-6 text-xs text-white/70">
           <label className="flex items-center gap-2">Graphics
-            <select value={o.quality} onChange={(e) => { o.quality = +e.target.value; st.notify(); st.persist(true); }} className="bg-black/50 border border-white/20 rounded px-2 py-1">
+            <select value={o.quality} onChange={(e) => { o.quality = +e.target.value; st.notify(); st.persist(true); }} aria-label="Graphics quality" className="bg-black/50 border border-white/20 rounded px-2 py-1">
               <option value={0}>Performance</option><option value={1}>Balanced</option><option value={2}>High Quality</option>
             </select>
           </label>
           <label className="flex items-center gap-2">Volume
-            <input type="range" min={0} max={1} step={0.05} value={o.volume} onChange={(e) => { o.volume = +e.target.value; st.notify(); st.persist(true); }} />
+            <input type="range" min={0} max={1} step={0.05} value={o.volume} onChange={(e) => { o.volume = +e.target.value; st.notify(); st.persist(true); }} aria-label="Volume" />
           </label>
           <label className="flex items-center gap-2">Look sensitivity
-            <input type="range" min={0.3} max={2.5} step={0.1} value={o.sens} onChange={(e) => { o.sens = +e.target.value; st.notify(); st.persist(true); }} />
+            <input type="range" min={0.3} max={2.5} step={0.1} value={o.sens} onChange={(e) => { o.sens = +e.target.value; st.notify(); st.persist(true); }} aria-label="Look sensitivity" />
+          </label>
+          <label className="flex items-center gap-2">Reduce motion
+            <input type="checkbox" checked={o.reduceMotion} onChange={(e) => { o.reduceMotion = e.target.checked; st.notify(); st.persist(true); document.documentElement.classList.toggle('reduce-motion', o.reduceMotion); }} aria-label="Reduce motion" />
           </label>
         </div>
         {help && <div className="mt-8 p-6 rounded-2xl bg-black/50 border border-white/10 text-left max-w-4xl w-full"><Controls /></div>}
@@ -67,7 +70,7 @@ export function Loading({ p, msg, ready, onGo }: { p: number; msg: string; ready
           <div className="mt-3 text-sm text-white/70">{msg}…</div>
         </>
       ) : (
-        <Btn kind="primary" className="px-10 py-3 text-base" onClick={onGo}>Enter the Reserve</Btn>
+        <Btn kind="primary" className="px-10 py-3 text-base" onClick={onGo} ariaLabel="Enter the reserve">Enter the Reserve</Btn>
       )}
       <div className="mt-10 max-w-md text-xs text-white/50 italic">Tip: {tip}</div>
     </div>

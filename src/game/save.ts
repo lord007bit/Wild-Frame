@@ -18,7 +18,7 @@ export interface GuideEntry {
   first?: number; last?: { x: number; z: number; t: number };
 }
 export interface Stats { photos: number; sold: number; earned: number; distance: number; seconds: number; best: number; kills: number; shots: number; scares: number; injuries: number }
-export interface Options { quality: number; volume: number; sens: number; invertY: boolean; fov: number }
+export interface Options { quality: number; volume: number; sens: number; invertY: boolean; fov: number; reduceMotion: boolean }
 export interface Save {
   v: number; credits: number; xp: number; owned: { bodies: string[]; lenses: string[]; upgrades: string[] }; cam: CamSettings;
   guide: Record<string, GuideEntry>; pois: Record<string, boolean>; missions: Record<string, { done: boolean; photo?: string }>; stats: Stats; opts: Options;
@@ -55,7 +55,7 @@ export function freshSave(): Save {
     pois: { station: true },
     missions: {},
     stats: defaultStats(),
-    opts: { quality: 1, volume: 0.8, sens: 1, invertY: false, fov: 74 },
+    opts: { quality: 1, volume: 0.8, sens: 1, invertY: false, fov: 74, reduceMotion: false },
     hour: 7.2,
     day: 1,
     seenIntro: false,
@@ -129,6 +129,7 @@ export function normalizeSave(input: Save): Save {
       sens: num(s.opts?.sens, base.opts.sens),
       invertY: bool(s.opts?.invertY, base.opts.invertY),
       fov: num(s.opts?.fov, base.opts.fov),
+      reduceMotion: bool(s.opts?.reduceMotion, base.opts.reduceMotion),
     },
     hour: num(s.hour, base.hour),
     day: num(s.day, base.day),

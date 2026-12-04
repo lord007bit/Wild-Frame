@@ -23,7 +23,7 @@ export const Panel = ({ children, className = '' }: { children: ReactNode; class
   <div className={`rounded-xl border border-white/10 bg-black/45 backdrop-blur-md ${className}`}>{children}</div>
 );
 
-export const Btn = ({ children, onClick, kind = 'default', disabled, className = '' }: { children: ReactNode; onClick?: () => void; kind?: 'default' | 'primary' | 'danger' | 'ghost'; disabled?: boolean; className?: string }) => {
+export const Btn = ({ children, onClick, kind = 'default', disabled, className = '', ariaLabel }: { children: ReactNode; onClick?: () => void; kind?: 'default' | 'primary' | 'danger' | 'ghost'; disabled?: boolean; className?: string; ariaLabel?: string }) => {
   const k = {
     default: 'bg-white/10 hover:bg-white/20 text-white border-white/15',
     primary: 'bg-amber-400 hover:bg-amber-300 text-black border-amber-200 font-semibold',
@@ -31,7 +31,7 @@ export const Btn = ({ children, onClick, kind = 'default', disabled, className =
     ghost: 'bg-transparent hover:bg-white/10 text-white/80 border-transparent',
   }[kind];
   return (
-    <button disabled={disabled} onClick={onClick} className={`px-4 py-2 rounded-lg border text-sm transition disabled:opacity-40 disabled:cursor-not-allowed ${k} ${className}`}>
+    <button disabled={disabled} onClick={onClick} aria-label={ariaLabel} className={`px-4 py-2 rounded-lg border text-sm transition disabled:opacity-40 disabled:cursor-not-allowed ${k} ${className}`}>
       {children}
     </button>
   );

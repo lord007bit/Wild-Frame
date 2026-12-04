@@ -22,6 +22,12 @@ export default function App() {
   const st = useStore();
 
   useEffect(() => { initStore(); setHasSave(store.hasSave); }, []);
+  // Apply the reduced-motion class on load and whenever the user toggles it.
+  useEffect(() => {
+    const apply = () => document.documentElement.classList.toggle('reduce-motion', store.save.opts.reduceMotion);
+    apply();
+    return store.subscribe(apply);
+  }, []);
   useEffect(() => () => { engRef.current?.dispose(); }, []);
   // Flush the save whenever the page is hidden, unloaded or closed so progress
   // is not lost to a tab being killed or the browser shutting down.
@@ -64,7 +70,7 @@ export default function App() {
 
   return (
     <div className="fixed inset-0 bg-black overflow-hidden">
-      <canvas ref={canvasRef} className="absolute inset-0 w-full h-full block" />
+      <canvas ref={canvasRef} className="absolute inset-0 w-full h-full block" aria-label="Wildlife reserve 3D view" role="img" />
       {phase === 'title' && <Title onStart={begin} hasSave={hasSave} />}
       {(phase === 'loading' || phase === 'ready') && <Loading p={prog.p} msg={prog.msg} ready={phase === 'ready'} onGo={go} />}
       {playing && (
