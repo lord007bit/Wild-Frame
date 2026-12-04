@@ -14,7 +14,7 @@ import {
   BODIES, LENSES, APERTURES, SHUTTERS, ISOS, WB_MODES, CamSettings, minAperture, nearestIdx, evOfCamera, sceneKelvin, effectiveWBK, wbGains, cocPx, dofRange, evaluate, PhotoRecord, Subject, LensDef,
 } from './photo';
 import { store, hud, HudState, POI_TYPES, saveDb } from './state';
-import { clamp, lerp, damp, angDiff, smoothstep, noise2, rr } from './util';
+import { clamp, lerp, damp, angDiff, smoothstep } from './util';
 import { BEHAVIORS } from './species';
 
 export type UIName = 'none' | 'pause' | 'journal' | 'camp' | 'dead';
@@ -39,6 +39,7 @@ export class Engine {
   stamina = 100; health = 100; breath = 100; breathLock = 0; bob = 0; stepAcc = 0; noise = 0; shutterNoise = 0; speedNow = 0; sprinting = false; hurtFx = 0; fade = 0; respawnT = 0;
   // camera gear
   raise = 0; raiseHold = false; raiseToggle = false; s!: CamSettings; focalT = 50; focusDist = 20; afTarget: Animal | null = null; afLocked = false; afHas = false; afScr = { x: 0, y: 0, w: 0, h: 0 };
+  holding = false; afName = '';
   shakeT = 0; lastYaw = 0; lastPitch = 0; angVel = new THREE.Vector2(); camAngPx = 0; mouseDX = 0; mouseDY = 0; shotsLeft = 999; lastShot = 0; shootHeld = false;
   burst: { best: any; n: number; t: number } | null = null; pending: any = null; flash = 0; expSm = 1; evErr = 0;
   camModel!: THREE.Group; camModelLens = ''; swayX = 0; swayY = 0; eyeExpSm = 1; hurtT = 0;
@@ -561,7 +562,7 @@ export class Engine {
     const holding = raised && (k.has('ShiftLeft') || k.has('ShiftRight')) && this.breathLock <= 0 && this.breath > 0;
     if (holding) { this.breath = Math.max(0, this.breath - dt * 22); if (this.breath <= 0) this.breathLock = 3; }
     else { this.breath = Math.min(100, this.breath + dt * 30); this.breathLock = Math.max(0, this.breathLock - dt); }
-    (this as any)._holding = holding;
+    this.holding = holding;
     this.ts += dt;
     if (this.ts > 0.3) { this.ts = 0; this.lastBiome = BIOME_NAMES[t.biome(this.pos.x, this.pos.z)]; this.forestD = t.forest(this.pos.x, this.pos.z); }
   }
@@ -610,7 +611,7 @@ export class Engine {
           target = isFinite(d) ? d : 3000;
           this.afScr.x = 0; this.afScr.y = 0; this.afScr.w = 0.06; this.afScr.h = 0.06;
         }
-        (this as any)._afName = name;
+        this.afName = name;
         const cur = Math.log(this.focusDist), tg = Math.log(clamp(target, 0.8, 3000));
         const rate = b.afSpeed * 1.6 * (this.afHas ? 1 : 0.8) + 0.3;
         const dlt = tg - cur;
@@ -631,7 +632,7 @@ export class Engine {
     let f = 1;
     if (s.stab) f *= 1 - clamp(b.stab + this.lens.stab, 0, 0.93);
     if (this.crouchOn) f *= 0.72;
-    if ((this as any)._holding) f *= 0.4;
+    if (this.holding) f *= 0.4;
     if (store.has('mono')) f *= 0.6;
     f *= 1 + (1 - this.stamina / 100) * 0.9;
     if (this.speedNow > 0.5) f *= 2.2;
@@ -815,7 +816,7 @@ export class Engine {
     const s = this.s;
     return evaluate({
       cam: this.camera, W: this.post.w, H: this.post.h, s, body: this.body, lens: this.lens, focusDist: this.focusDist, subjects: this.subjects(), terrain: this.terrain, atm: this.atm,
-      camVelPx: 0, hour: this.atm.hour, biome: this.lastBiome, weather: WEATHER_LABEL[this.atm.weather], ownedUpgrades: store.save.owned.upgrades,
+      camVelPx: 0, hour: this.atm.hour, biome: this.lastBiome, weather: WEATHER_LABEL[this.atm.weather],
     });
   }
   finishBurst() {
@@ -831,7 +832,7 @@ export class Engine {
     const exif = { focal: Math.round(s.focal), aperture: s.aperture, shutter: s.shutter, iso: s.iso, ev: s.ev, wb, lens: this.lens.name, body: this.body.name, focus: this.focusDist };
     // Embed the camera settings + in-game GPS as real EXIF into the JPEG so a
     // downloaded photograph carries authentic metadata.
-    const embeddedImg = embedExif(img, { body: this.body.name, lens: this.lens.name, focal: exif.focal, aperture: exif.aperture, shutter: exif.shutter, iso: exif.iso, ev: exif.ev, wb, focus: this.focusDist, x: this.pos.x, z: this.pos.z, t });
+    const embeddedImg = embedExif(img, { body: this.body.name, lens: this.lens.name, focal: exif.focal, aperture: exif.aperture, shutter: exif.shutter, iso: exif.iso, ev: exif.ev, wb, focus: this.focusDist, x: this.pos.x, z: this.pos.z, t, lensFmin: this.lens.fmin, lensFmax: this.lens.fmax, lensApWide: this.lens.apWide, lensApTele: this.lens.apTele });
     const rec: PhotoRecord = {
       id: `p${t.toString(36)}${Math.floor(Math.random() * 1000)}`, t, img: embeddedImg, subjects: ev.results, primary: ev.primary, score: ev.score, grade: ev.grade, value: ev.value, xp: 0,
       breakdown: ev.breakdown, notes: ev.notes, exif,
@@ -875,7 +876,7 @@ export class Engine {
     u.uNoise.value = lerp(0.004, 0.006 + 0.075 * smoothstep(1.2, 7, nl), k);
     u.uVig.value = lerp(0.3, lerp(0.5, 0.18, smoothstep(1.4, 8, s.aperture)), k);
     u.uTime.value = this.elapsed;
-    u.uFade.value = this.fade; u.uHurt.value = this.hurtFx; u.uFlash.value = this.flash * 0.0;
+    u.uFade.value = this.fade; u.uHurt.value = this.hurtFx; u.uFlash.value = this.flash;
     u.uSat.value = 1.08 + a.fogAmt * -0.1;
     // Lens optical identity (Stage 5): chromatic aberration + barrel
     // distortion driven by focal length and the equipped lens's sharpness.
@@ -954,7 +955,7 @@ export class Engine {
         focal: Math.round(s.focal), aperture: s.aperture, shutter: s.shutter, iso: s.iso, ev: s.ev, wb, af: s.af, focus: this.focusDist, drive: s.drive, stab: s.stab, lens: this.lens.name, body: this.body.name,
         evErr: this.evErr, shots: store.save.stats.shots, fov: this.camera.fov, dofNear: dof.near, dofFar: dof.far, burst: !!this.burst,
       },
-      af: { x: this.afScr.x, y: this.afScr.y, locked: this.afLocked, has: this.afHas && s.af, name: (this as any)._afName || '', dist: this.afTarget ? this.afTarget.pos.distanceTo(this.camera.position) : this.focusDist, w: this.afScr.w, h: this.afScr.h },
+      af: { x: this.afScr.x, y: this.afScr.y, locked: this.afLocked, has: this.afHas && s.af, name: this.afName || '', dist: this.afTarget ? this.afTarget.pos.distanceTo(this.camera.position) : this.focusDist, w: this.afScr.w, h: this.afScr.h },
       prompt: this.prompt, objective: null, nearPoi: nearPoi ? nearPoi.name : null, windDir: (Math.atan2(a.windVec.x, -a.windVec.y) * 180) / Math.PI, windSpeed: a.windSpeed, stealth: this.stealth, stealthLabel, alerts, flash: this.flash, fade: this.fade, hurt: this.hurtFx,
       perfScale: this.resGov.renderScale, perfTier: this.fps >= 55 ? 'HI' : this.fps >= 40 ? 'MED' : this.fps >= 28 ? 'LOW' : 'CRIT',
       poiList, subjects: [],
@@ -966,4 +967,3 @@ export class Engine {
   playerHeading() { return -this.yaw; }
 }
 export { BEHAVIORS };
-void noise2; void rr;

@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { Terrain, Biome, HALF, WL } from './terrain';
 import { Atmosphere } from './atmosphere';
-import { SpeciesDef, SPECIES, SP } from './species';
+import { SpeciesDef, SPECIES } from './species';
 import { createRig, Rig } from './models';
-import { clamp, lerp, angDiff, rr, pick, smoothstep, damp, hash2 } from './util';
+import { clamp, lerp, angDiff, rr, pick, damp } from './util';
 
 export interface PlayerInfo { pos: THREE.Vector3; noise: number; visible: number; crouch: number; sprinting: boolean; speed: number }
 export interface WorldCtx {
@@ -89,7 +89,7 @@ export class Animal {
       const maxD = sp.id === 'elephant' ? 1.3 : sp.semi ? 1.0 : 0.55;
       if (d > maxD) return true;
     }
-    return t.slope(x, z) > sp.maxSlope * (sp.id === 'hippo' ? 1 : 1);
+    return t.slope(x, z) > sp.maxSlope;
   }
   suitable(x: number, z: number, w: WorldCtx) {
     const t = w.terrain, sp = this.sp;
@@ -403,7 +403,7 @@ export class Animal {
       if (!['soar', 'dive', 'feed', 'perch'].includes(this.state)) { this.air = true; this.landing = false; this.setState('soar', 40); return; }
       if (this.state === 'soar') {
         if (this.huntCool < 0 && this.hunger > 0.5 && act > 0.4) {
-          for (const o of w.animals) if (!o.dead && sp.prey.includes(o.sp.id) && o.pos.distanceTo(this.pos) < 190 && CALM.has(o.state) || (!o.dead && sp.prey.includes(o.sp.id) && o.pos.distanceTo(this.pos) < 190)) { this.target = o; this.setState('dive', 14); return; }
+          for (const o of w.animals) if (!o.dead && sp.prey.includes(o.sp.id) && o.pos.distanceTo(this.pos) < 190) { this.target = o; this.setState('dive', 14); return; }
           const wp = this.nearestWater(w, 380, true);
           if (wp && Math.random() < 0.5) { this.tgt.set(wp.x + rr(-5, 5), 0, wp.y + rr(-5, 5)); this.hasTgt = true; this.target = null; this.setState('dive', 16); return; }
           this.huntCool = rr(25, 60);
@@ -755,7 +755,6 @@ export class Animal {
         if (st === 'drink' && front && sp.id === 'giraffe') a = -0.7;
         if (st === 'fight') a += front ? -Math.max(0, Math.sin(this.stateT * 2.6)) * 0.9 : 0;
         if (this.swipe > 0 && i === 0 && sp.id === 'bear') a = -1.2 * this.swipe;
-        if (st === 'charge' || (st === 'warn' && front && Math.random() < 0.0)) a *= 1;
         if (st === 'warn' && i === 0) a = Math.sin(w.atm.elapsed * 6) * 0.2 - 0.3;
         legs[i].rotation.x = damp(legs[i].rotation.x, a, 14, dt);
       }
@@ -859,9 +858,8 @@ export function spawnAnimals(w: WorldCtx, scene: THREE.Scene, spawn: THREE.Vecto
   const out: Animal[] = [];
   const t = w.terrain;
   const guaranteed: Record<string, boolean> = { elk: true, wolf: true };
-  for (const sp of SPECIES) {
-    const avg = (sp.group[0] + sp.group[1]) / 2;
-    const total = Math.round(sp.count * Math.min(1, 0.6 + quality * 0.4));
+    for (const sp of SPECIES) {
+      const total = Math.round(sp.count * Math.min(1, 0.6 + quality * 0.4));
     let made = 0, tries = 0;
     while (made < total && tries < 400) {
       tries++;
@@ -910,8 +908,6 @@ export function spawnAnimals(w: WorldCtx, scene: THREE.Scene, spawn: THREE.Vecto
       g.leader = g.members[0];
       made += size;
     }
-    void avg;
   }
-  void SP; void smoothstep; void hash2;
   return out;
 }
