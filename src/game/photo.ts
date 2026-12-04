@@ -91,7 +91,7 @@ export interface Subject {
 
 export interface EvalCtx {
   cam: THREE.PerspectiveCamera; W: number; H: number; s: CamSettings; body: BodyDef; lens: LensDef; focusDist: number; subjects: Subject[];
-  terrain: Terrain; atm: Atmosphere; camVelPx: number; hour: number; biome: string; weather: string; ownedUpgrades: string[];
+  terrain: Terrain; atm: Atmosphere; camVelPx: number; hour: number; biome: string; weather: string;
 }
 
 export function cocPx(focalMM: number, N: number, focus: number, d: number) {
@@ -119,7 +119,9 @@ export function evaluate(c: EvalCtx) {
   const { cam, s } = c;
   const aspect = c.W / c.H;
   const sceneK = sceneKelvin(c.atm);
-  const evCam = evOfCamera(s) - s.ev * 0;
+  const evCam = evOfCamera(s);
+  // s.ev is exposure compensation; it shifts the error relative to the scene's
+  // required EV, matching the live render path in engine.ts.
   const evErr = c.atm.evNeeded - evCam + s.ev; // >0 : overexposed
   const exposure = clamp(1 - (Math.abs(evErr) - 0.45) / 2.3);
   const iso = s.iso;
@@ -149,8 +151,6 @@ export function evaluate(c: EvalCtx) {
   const view = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
   const camPos = cam.position;
   let best = -1, bestW = 0;
-  const hasUp = (id: string) => c.ownedUpgrades.includes(id);
-  void hasUp;
 
   for (const sub of c.subjects) {
     if (sub.dead) continue;

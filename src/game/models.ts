@@ -328,6 +328,12 @@ const MAT = new THREE.MeshPhysicalMaterial({
   sheenColor: new THREE.Color(0xfff2dd),
 });
 
+// Wings are authored once and mirrored with a negative X scale on one side,
+// which flips triangle winding. A FrontSide material would cull the mirrored
+// wing's outer faces, so wings render double-sided.
+const WING_MAT = MAT.clone();
+WING_MAT.side = THREE.DoubleSide;
+
 export interface Rig {
   root: THREE.Group; body: THREE.Group; torso: THREE.Mesh; head: THREE.Group; legs: THREE.Group[]; tail: THREE.Group | null; wings: THREE.Group[]; geo: ModelGeo;
   meshes: THREE.Mesh[];
@@ -353,7 +359,7 @@ export function createRig(sp: SpeciesDef, male: boolean, morph: 'white' | 'black
   const legs = geo.legs.map((l) => { const gr = pv(l.p); mk(l.g, gr); body.add(gr); return gr; });
   let tail: THREE.Group | null = null;
   if (geo.tail) { tail = pv(geo.tail.p); mk(geo.tail.g, tail); body.add(tail); }
-  const wings = geo.wings.map((w) => { const gr = pv(w.p); const inner = new THREE.Group(); inner.scale.x = w.side; mk(w.g, inner); gr.add(inner); body.add(gr); return gr; });
+  const wings = geo.wings.map((w) => { const gr = pv(w.p); const inner = new THREE.Group(); inner.scale.x = w.side; const m = new THREE.Mesh(w.g, WING_MAT); m.castShadow = true; meshes.push(m); inner.add(m); gr.add(inner); body.add(gr); return gr; });
   // Each part's geometry is authored in its own pivot-local frame; the pivot
   // group above translates it into world space (the colour function samples
   // using local + pivot offset).

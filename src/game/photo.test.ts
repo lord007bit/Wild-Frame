@@ -149,7 +149,7 @@ function makeCtx(overrides: Partial<EvalCtx> = {}): EvalCtx {
       sunY: 0.5, cloud: 0.12, rain: 0, fogAmt: 0,
       sunDir: new THREE.Vector3(0, 1, 0).normalize(), evNeeded: 14,
     } as any,
-    camVelPx: 0, hour: 12, biome: 'Grassland', weather: 'clear', ownedUpgrades: [],
+    camVelPx: 0, hour: 12, biome: 'Grassland', weather: 'clear',
   };
   return { ...base, ...overrides };
 }

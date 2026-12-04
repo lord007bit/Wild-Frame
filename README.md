@@ -12,9 +12,9 @@ moments that matter.
 
 ## Features
 
-- **Vast procedural world** — 2 km × 2 km reserve with FBM terrain, eight
-  ecosystems (dense forest, savanna, wetlands, river, lake, mountains, rocky
-  cliffs, alpine), winding trails, hidden locations, camps, lookouts and water
+- **Vast procedural world** — 2 km × 2 km reserve with FBM terrain, six
+  biomes (grassland, dense forest, wetlands, rocky badlands, alpine, water),
+  winding rivers and a lake, hidden locations, camps, lookouts and water
   sources.
 - **Atmosphere & simulation** — full day/night cycle, sunrise/sunset, dynamic
   lighting, fog, wind, changing weather (clear, rain, thunderstorm), and a
@@ -92,7 +92,7 @@ moments that matter.
 
 ## Getting started
 
-Requires Node.js 18+.
+Requires Node.js 20.19+ or 22.12+ (Vite 7 requirement).
 
 ```bash
 npm install      # install dependencies
@@ -188,8 +188,14 @@ back.
 depth-of-field math, photo evaluation, species/mission matching, save
 migration, EXIF, photo curation, lens optical identity, biome palettes,
 adaptive-performance governors, achievements, collection progress and
-save-health validation.
-migration/validation. Run `npm run typecheck` for a standalone type check.
+save-health validation. Run `npm run typecheck` for a standalone type check.
+
+Browser smoke and visual-regression tests live under `tests/e2e/` and run
+against the production build in headless Chromium (SwiftShader software
+WebGL, no GPU required) via Playwright. Run them with
+`npx playwright test`; they are also executed in CI. Generate screenshot
+baselines with `npx playwright test --update-snapshots` after an intentional
+visual change.
 
 ## License & credits
 

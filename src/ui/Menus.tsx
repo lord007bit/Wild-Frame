@@ -40,15 +40,15 @@ export function PauseMenu({ onJournal }: { onJournal: () => void }) {
           <Btn onClick={() => { store.persist(true); store.toast('good', 'Progress saved'); }}>Save</Btn>
           <Btn onClick={onExport}>Backup</Btn>
           <Btn onClick={() => fileRef.current?.click()}>Restore</Btn>
-          <input ref={fileRef} type="file" accept="application/json,.json" className="hidden" onChange={onImportFile} />
+            <input ref={fileRef} type="file" accept="application/json,.json" className="hidden" onChange={onImportFile} aria-label="Restore save from file" />
         </div>
         {note && <div className="text-center text-sm text-red-300 mb-4">{note}</div>}
         <Panel className="p-5 mb-4">
           <div className="flex flex-wrap gap-6 text-xs text-white/80 justify-center">
-            <label className="flex items-center gap-2">Volume <input type="range" min={0} max={1} step={0.05} value={o.volume} onChange={(e) => { o.volume = +e.target.value; import('../game/audio').then((m) => m.audio.setVolume(o.volume)); st.notify(); st.persist(true); }} /></label>
-            <label className="flex items-center gap-2">Sensitivity <input type="range" min={0.3} max={2.5} step={0.1} value={o.sens} onChange={(e) => { o.sens = +e.target.value; st.notify(); st.persist(true); }} /></label>
-            <label className="flex items-center gap-2">Field of view <input type="range" min={60} max={95} step={1} value={o.fov} onChange={(e) => { o.fov = +e.target.value; st.notify(); st.persist(true); }} /></label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={o.invertY} onChange={(e) => { o.invertY = e.target.checked; st.notify(); }} /> Invert Y</label>
+            <label className="flex items-center gap-2">Volume <input type="range" min={0} max={1} step={0.05} value={o.volume} onChange={(e) => { o.volume = +e.target.value; import('../game/audio').then((m) => m.audio.setVolume(o.volume)); st.notify(); st.persist(true); }} aria-label="Volume" /></label>
+            <label className="flex items-center gap-2">Sensitivity <input type="range" min={0.3} max={2.5} step={0.1} value={o.sens} onChange={(e) => { o.sens = +e.target.value; st.notify(); st.persist(true); }} aria-label="Look sensitivity" /></label>
+            <label className="flex items-center gap-2">Field of view <input type="range" min={60} max={95} step={1} value={o.fov} onChange={(e) => { o.fov = +e.target.value; st.notify(); st.persist(true); }} aria-label="Field of view" /></label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={o.invertY} onChange={(e) => { o.invertY = e.target.checked; st.notify(); }} aria-label="Invert Y axis" /> Invert Y</label>
           </div>
           <div className="text-center text-[11px] text-white/40 mt-3">Graphics quality can be changed from the title screen (reload the page).</div>
         </Panel>

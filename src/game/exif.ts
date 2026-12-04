@@ -3,9 +3,10 @@
  *
  * `grabImage()` produces a bare JPEG snapshot of the canvas with no metadata.
  * `embedExif` re-encodes that JPEG with a real EXIF APP1 segment carrying the
- * camera settings (body, lens, focal length, aperture, shutter, ISO, exposure
- * bias, white balance) and the in-game GPS position, so a downloaded photo
- * carries authentic-looking metadata rather than just the on-screen caption.
+ * camera settings (body, lens + lens spec, focal length, aperture, shutter,
+ * ISO, exposure bias, white balance, focus distance) and the in-game GPS
+ * position, so a downloaded photo carries authentic-looking metadata rather
+ * than just the on-screen caption.
  *
  * The implementation builds a little-endian TIFF/EXIF block by hand (no
  * dependency) and splices the APP1 segment in immediately after the JPEG SOI
@@ -25,6 +26,12 @@ export interface ExifInput {
   x: number;           // world position
   z: number;
   t: number;           // capture timestamp (ms)
+  // Lens spec (min/max focal length and f-number). Optional: when absent the
+  // current focal length / aperture are used, which is exact for prime lenses.
+  lensFmin?: number;
+  lensFmax?: number;
+  lensApWide?: number;
+  lensApTele?: number;
 }
 
 // A fictional reserve origin; in-game world coordinates are mapped onto a small
@@ -67,6 +74,22 @@ function buildTiff(input: ExifInput): Uint8Array {
   const fnumber = rational(Math.round(input.aperture * 100), 100);
   const focal = rational(Math.round(input.focal * 100), 100);
   const evBias = rational(Math.round(input.ev * 1000), 1000);
+  // Lens specification: [minFocal, maxFocal, minFNumber, maxFNumber]. Falls
+  // back to the current focal length / aperture for primes (fmin == fmax).
+  const lensFmin = input.lensFmin ?? input.focal;
+  const lensFmax = input.lensFmax ?? input.focal;
+  const lensApWide = input.lensApWide ?? input.aperture;
+  const lensApTele = input.lensApTele ?? input.aperture;
+  const lensSpec = concat([
+    rational(Math.round(lensFmin * 100), 100),
+    rational(Math.round(lensFmax * 100), 100),
+    rational(Math.round(lensApWide * 100), 100),
+    rational(Math.round(lensApTele * 100), 100),
+  ]);
+  // White balance: 0 = auto, 1 = manual (any fixed preset).
+  const wbAuto = input.wb === 'AWB' ? 0 : 1;
+  // Subject (focus) distance in metres.
+  const subjectDist = rational(Math.round(Math.max(0, input.focus) * 100), 100);
 
   const ifd0: IfdEntry[] = [
     { tag: 0x010f, type: ASCII, count: ascii('WILD FRAME').length, value: ascii('WILD FRAME') }, // Make
@@ -78,6 +101,10 @@ function buildTiff(input: ExifInput): Uint8Array {
     { tag: 0x9204, type: RATIONAL, count: 1, value: focal },                                     // FocalLength
     { tag: 0x9207, type: RATIONAL, count: 1, value: evBias },                                    // ExposureBiasValue
     { tag: 0x928a, type: SHORT, count: 1, value: u16(Math.round(input.focal)) },                 // FocalLengthIn35mmFilm
+    { tag: 0x9206, type: RATIONAL, count: 1, value: subjectDist },                               // SubjectDistance (focus)
+    { tag: 0xa403, type: SHORT, count: 1, value: u16(wbAuto) },                                  // WhiteBalance
+    { tag: 0xa432, type: RATIONAL, count: 4, value: lensSpec },                                  // LensSpecification
+    { tag: 0xa434, type: ASCII, count: ascii(input.lens).length, value: ascii(input.lens) },     // LensModel
     { tag: 0x8825, type: LONG, count: 1, value: u32(0) },                                        // GPSInfo (offset filled during serialization)
   ];
 

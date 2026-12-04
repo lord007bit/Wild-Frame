@@ -134,7 +134,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   A({ id: 'wanderer', name: 'Wanderer', desc: 'Accumulate 2 hours of time in the wild.', icon: '⏳', tier: 'silver', check: (c) => c.seconds >= 7200 }),
 
   // ---- Gold ----
-  A({ id: 'naturalist20', name: 'Field Ecologist', desc: 'Photograph 20 different species.', icon: '🌿', tier: 'gold', check: (c) => c.speciesPhotographed >= 20 }),
+  A({ id: 'naturalist20', name: 'Field Ecologist', desc: 'Photograph 17 different species.', icon: '🌿', tier: 'gold', check: (c) => c.speciesPhotographed >= 17 }),
   A({ id: 'master_photographer', name: 'Master Photographer', desc: 'Capture a photograph scoring 85 or better.', icon: '🏆', tier: 'gold', check: (c) => c.best >= 85 }),
   A({ id: 'earner2000', name: 'In Demand', desc: 'Earn 2,000 credits from sales.', icon: '🏦', tier: 'gold', check: (c) => c.earned >= 2000 }),
   A({ id: 'walker100', name: 'Thru-Hiker', desc: 'Walk 100 km through the reserve.', icon: '🏔️', tier: 'gold', check: (c) => c.distance >= 100000 }),

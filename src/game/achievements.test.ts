@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { freshSave, type Save } from './save';
-import { SPECIES } from './species';
+import { SPECIES, BEHAVIORS } from './species';
 import {
   ACHIEVEMENTS,
   evaluateAchievements,
@@ -29,6 +29,40 @@ describe('achievements — catalog', () => {
   it('covers all four tiers', () => {
     const tiers = new Set(ACHIEVEMENTS.map((a) => a.tier));
     expect(tiers.size).toBe(4);
+  });
+
+  it('every achievement threshold is achievable (no impossible goals)', () => {
+    // Guards against thresholds that exceed the maximum attainable value — e.g.
+    // a "photograph N species" goal with N greater than the species catalog.
+    // Build a save that maximises every countable stat, then assert every
+    // achievement's check() passes against it.
+    const s = mkSave();
+    s.stats.photos = 100000;
+    s.stats.sold = 100000;
+    s.stats.earned = 1000000;
+    s.stats.best = 100;
+    s.stats.distance = 10000000;
+    s.stats.seconds = 10000000;
+    s.xp = 10000000;
+    for (const sp of SPECIES) {
+      const behaviors = Object.keys(BEHAVIORS);
+      s.guide[sp.id] = {
+        seen: 1, photographed: 1, bestScore: 100,
+        documented: behaviors, observed: behaviors,
+        biomes: ['Grassland', 'Forest', 'Wetland', 'Rock', 'Alpine', 'Water'],
+        morphs: ['white', 'black', 'gold'], first: 0,
+      };
+    }
+    for (let i = 0; i < OPTS.poiTotal; i++) s.pois[`poi${i}`] = true;
+    const ctx = buildAchievementContext(s, SPECIES, OPTS);
+    // Sanity: the maximised context actually reaches the catalog caps.
+    expect(ctx.speciesPhotographed).toBe(SPECIES.length);
+    expect(ctx.behaviorsDocumented).toBe(Object.keys(BEHAVIORS).length);
+    expect(ctx.poisDiscovered).toBeGreaterThanOrEqual(OPTS.poiTotal); // freshSave starts with the station discovered
+    // Every check must pass against a maximised save — no impossible goals.
+    for (const a of ACHIEVEMENTS) {
+      expect(a.check(ctx), `achievement "${a.id}" is unachievable: ${a.desc}`).toBe(true);
+    }
   });
 });
 

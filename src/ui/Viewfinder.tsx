@@ -57,11 +57,13 @@ export function Viewfinder({ h }: { h: HudState }) {
             <div className={c.stab ? 'text-sky-300' : 'text-white/40'}>{c.stab ? 'IS ON' : 'IS OFF'}</div>
             <div className="text-white/60">{c.wb}</div>
           </div>
-          {/* right: histogram + exposure meter */}
+          {/* right: exposure meter + tone preview */}
           <div className="absolute right-[8%] top-[18%] w-40 text-[11px]">
+            <div className="text-[9px] uppercase tracking-wider text-white/45 mb-1">Exposure preview</div>
             <div className="flex items-end h-12 gap-[1px] bg-black/30 p-1 rounded">
               {hist.map((v, i) => <div key={i} className="flex-1 bg-white/70" style={{ height: `${v * 100}%` }} />)}
             </div>
+            <div className="text-[9px] text-white/40 mt-0.5">Tones shift with exposure</div>
             <div className="mt-2 relative h-5 bg-black/35 rounded">
               <div className="absolute inset-y-0 left-1/2 w-px bg-white/60" />
               {[-3, -2, -1, 1, 2, 3].map((t) => <div key={t} className="absolute bottom-0 w-px h-1.5 bg-white/40" style={{ left: `${50 + (t / 3) * 50}%` }} />)}

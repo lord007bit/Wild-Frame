@@ -30,7 +30,15 @@ describe('normalizeSave', () => {
     expect(n.owned.bodies[0]).toBe('dslr1');
     expect(n.stats.photos).toBe(0);
     expect(n.opts.fov).toBe(74);
+    expect(n.opts.reduceMotion).toBe(false);
     expect(n.v).toBe(CURRENT_VERSION);
+  });
+
+  it('normalizes the reduceMotion option', () => {
+    const n = normalizeSave({ v: CURRENT_VERSION, opts: { reduceMotion: true } } as any);
+    expect(n.opts.reduceMotion).toBe(true);
+    const off = normalizeSave({ v: CURRENT_VERSION, opts: { reduceMotion: 'nope' } } as any);
+    expect(off.opts.reduceMotion).toBe(false);
   });
 
   it('coerces invalid scalar types back to defaults', () => {
