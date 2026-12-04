@@ -373,7 +373,48 @@ function db() {
   });
   return dbp;
 }
-export async function saveDb(p: PhotoRecord) { try { const d = await db(); d.transaction('photos', 'readwrite').objectStore('photos').put(p); } catch { /* ignore */ } }
+function isQuotaError(e: unknown): boolean {
+  // Safari/Firefox name the error differently; code 22 is the standard
+  // DOMException code for quota exceeded.
+  return !!e && typeof e === 'object' && ((e as { name?: string }).name === 'QuotaExceededError' || (e as { code?: number }).code === 22);
+}
+
+/**
+ * Best-effort recovery when IndexedDB is full: drop the lowest-value
+ * photographs (never favourites or the photo being saved) until the write
+ * fits, then retry once. Progress is surfaced as a toast so the player knows
+ * why photos are disappearing.
+ */
+async function putWithQuotaRecovery(p: PhotoRecord): Promise<boolean> {
+  try {
+    const d = await db();
+    d.transaction('photos', 'readwrite').objectStore('photos').put(p);
+    return true;
+  } catch (e) {
+    if (!isQuotaError(e)) return false;
+    // Cull candidates: unsold, non-favourite, lowest value first.
+    const candidates = store.photos
+      .filter((x) => x.id !== p.id && !x.fav && !x.sold)
+      .sort((a, b) => a.value - b.value);
+    for (const c of candidates) {
+      store.photos = store.photos.filter((x) => x.id !== c.id);
+      for (const g of Object.values(store.save.guide)) if (g.bestId === c.id) g.bestId = undefined;
+      try { await deleteDb(c.id); } catch { /* best effort */ }
+      store.notify();
+      try {
+        const d = await db();
+        d.transaction('photos', 'readwrite').objectStore('photos').put(p);
+        return true;
+      } catch (e2) {
+        if (!isQuotaError(e2)) return false;
+      }
+    }
+    store.toast('warn', 'Storage full', 'Photo storage is full — oldest low-value photos were removed to save new ones.');
+    return false;
+  }
+}
+
+export async function saveDb(p: PhotoRecord) { try { await putWithQuotaRecovery(p); } catch { /* ignore */ } }
 export async function deleteDb(id: string) { try { const d = await db(); d.transaction('photos', 'readwrite').objectStore('photos').delete(id); } catch { /* ignore */ } }
 export async function loadPhotos() {
   try {

@@ -173,7 +173,7 @@ function GuideTab() {
                 return <span key={b} className={`text-[11px] px-2 py-0.5 rounded-full border ${doc ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200' : obs ? 'border-sky-400/50 text-sky-200' : 'border-white/15 text-white/30'}`}>{doc ? '📷 ' : obs ? '👁 ' : ''}{obs || doc ? bd.label : '???'}</span>;
               })}
             </div>
-            {sp.morph && <div className="text-xs"><span className="text-fuchsia-300">Rare morph:</span> {g.morphs.length ? g.morphs.join(', ') : '??? — rumoured to exist'}</div>}
+            {sp.morph && <div className="text-xs"><span className="text-fuchsia-300">Rare morph ({g.morphs.length}/1):</span> {g.morphs.length ? g.morphs.join(', ') : '??? — rumoured to exist'}</div>}
             {g.last && <div className="text-[11px] text-white/45 mt-2">Last seen near ({Math.round(g.last.x)}, {Math.round(g.last.z)}) · {g.biomes.join(', ')}</div>}
           </>
         )}
