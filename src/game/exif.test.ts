@@ -12,6 +12,7 @@ const input: ExifInput = {
   body: 'Pinnacle Z9 Pro', lens: '500mm f/4 Prime', focal: 500, aperture: 4,
   shutter: 1 / 1000, iso: 200, ev: 0.33, wb: 'Daylight 5500K', focus: 42,
   x: 256, z: -128, t: Date.UTC(2026, 10, 28, 6, 30, 0),
+  lensFmin: 500, lensFmax: 500, lensApWide: 4, lensApTele: 4,
 };
 
 function decode(dataUrl: string): Uint8Array {
@@ -72,6 +73,19 @@ const readRational = (jpeg: Uint8Array, p: Parsed, tag: number): number => {
   return num / den;
 };
 
+/** Read `n` consecutive rationals from an entry's resolved value bytes. */
+const readRationals = (jpeg: Uint8Array, p: Parsed, tag: number, n: number): number[] => {
+  const bytes = resolve(jpeg, p.tiffStart, p.ifd0[tag]);
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const o = i * 8;
+    const num = (bytes[o] | (bytes[o + 1] << 8) | (bytes[o + 2] << 16) | (bytes[o + 3] * 0x1000000)) >>> 0;
+    const den = (bytes[o + 4] | (bytes[o + 5] << 8) | (bytes[o + 6] << 16) | (bytes[o + 7] * 0x1000000)) >>> 0;
+    out.push(num / den);
+  }
+  return out;
+};
+
 describe('embedExif', () => {
   it('returns non-JPEG input unchanged', () => {
     expect(embedExif('data:image/png;base64,AAAA', input)).toBe('data:image/png;base64,AAAA');
@@ -106,6 +120,19 @@ describe('embedExif', () => {
     expect(readRational(out, p, 0x829d)).toBeCloseTo(4, 2); // FNumber
     expect(readRational(out, p, 0x9204)).toBeCloseTo(500, 2); // FocalLength
     expect(readRational(out, p, 0x829a)).toBeCloseTo(1 / 1000, 6); // ExposureTime
+    // SubjectDistance (focus) — rational, metres
+    expect(readRational(out, p, 0x9206)).toBeCloseTo(42, 2);
+    // LensSpecification — 4 rationals: [minFocal, maxFocal, minFNumber, maxFNumber]
+    const lensSpec = readRationals(out, p, 0xa432, 4);
+    expect(lensSpec[0]).toBeCloseTo(500, 2);
+    expect(lensSpec[1]).toBeCloseTo(500, 2);
+    expect(lensSpec[2]).toBeCloseTo(4, 2);
+    expect(lensSpec[3]).toBeCloseTo(4, 2);
+    // LensModel — ASCII
+    expect(readAscii(out, p, 0xa434)).toBe('500mm f/4 Prime');
+    // WhiteBalance — SHORT, 0 = auto, 1 = manual (a fixed preset was used)
+    const wbBytes = resolve(out, p.tiffStart, p.ifd0[0xa403]);
+    expect((wbBytes[0] | (wbBytes[1] << 8)) >>> 0).toBe(1);
   });
 
   it('embeds a GPS pointer and coordinate refs', () => {
